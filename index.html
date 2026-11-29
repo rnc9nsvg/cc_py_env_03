@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>本棚の片付け</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@600;800&family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="top">
+        <div>
+          <p class="kicker">片付けゲーム（仮）</p>
+          <h1>本棚</h1>
+        </div>
+        <div class="ctrl">
+          <button class="ghostbtn" id="restart" type="button">最初から</button>
+          <button class="ghostbtn" id="new" type="button">新しい本棚</button>
+          <button class="btn" id="done" type="button" disabled>片付け完了</button>
+        </div>
+      </header>
+      <p class="how">
+        ルールは自由。ジャンル・年代・作者名・色・背の高さ、好きな決まりで並べよう。ドラッグで差し込むか、本をタップで選んで入れたい場所をタップ。
+      </p>
+      <main class="case-wrap">
+        <section class="bookcase" id="bookcase" aria-label="本棚"></section>
+      </main>
+      <p class="seed">本棚 No.<span id="seed"></span></p>
+    </div>
+    <footer class="tray" data-drop="cart">
+      <div class="trayin">
+        <div class="info" id="info" aria-live="polite"></div>
+        <div class="cart" id="cart" data-books></div>
+      </div>
+    </footer>
+    <div id="toast" role="status"></div>
+    <div class="ov" id="ov" hidden><div class="panel" id="panel" role="dialog" aria-modal="true"></div></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
