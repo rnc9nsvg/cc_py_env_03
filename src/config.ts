@@ -65,6 +65,7 @@ export const CONFIG = {
   monoGroupName: '白黒',
 
   layout: {
+    // --- 段を縦に積むとき（スマホ・縦長のタブレット） ---
     /** 本棚の横幅の上限（px） */
     bookcaseMaxWidthPx: 640,
     /** 横方向の拡大率の上限（px/mm） */
@@ -73,10 +74,19 @@ export const CONFIG = {
     fitHeightRatio: 0.5,
     /** 縦をつぶすのはここまで（縦の px/mm ÷ 横の px/mm の下限）。本の厚みと段の幅の比率は常に保つ */
     minVerticalRatio: 0.3,
-    /** 画面の幅がこれ以上（PC・タブレット）のときは、下の2つを使う */
-    wideMinWidthPx: 760,
-    wideMaxPxPerMm: 2.4,
-    wideMinVerticalRatio: 0.45,
+
+    // --- 段を横に並べるとき（PC など横長の画面） ---
+    /** 横長の画面（幅 > 高さ）で、幅がこれ以上なら段を横に並べる（px） */
+    sideMinWidthPx: 760,
+    /** 横に並べたときの、本棚全体の横幅の上限（px） */
+    sideBookcaseMaxWidthPx: 1080,
+    /** 横に並べたときの、段と段のすき間（px） */
+    sideGapPx: 14,
+    sideMaxPxPerMm: 2.4,
+    /** いちばん背の高い段を、画面の高さのこの割合に収めようとする */
+    sideFitHeightRatio: 0.4,
+    sideMinVerticalRatio: 0.45,
+
     /** ブックトラックの本は、本棚の本の高さのこの割合で表示する（厚みは本棚と同じ） */
     cartHeightRatio: 0.5,
     /** 背表紙の文字の大きさ（px）の上限と、厚みに対する割合 */

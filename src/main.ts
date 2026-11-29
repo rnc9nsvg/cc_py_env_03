@@ -6,7 +6,7 @@ import { installPointer, type DropTarget } from './input/pointer';
 import { generateStage, randomSeed } from './stage/generate';
 import { canPlace, initialPlacement, isAllPlaced, locate, moveToCart, moveToShelf } from './state/bookcase';
 import type { Placement, Stage } from './types';
-import { computeScale, type Scale } from './view/layout';
+import { chooseMode, computeScale, type Scale } from './view/layout';
 import { renderBookcase, renderCart, renderInfo, renderResult, shelfName, type ViewState } from './view/render';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -21,7 +21,7 @@ const seedEl = $('seed');
 
 let stage: Stage;
 let placement: Placement;
-let scale: Scale = { h: 1, v: 1 };
+let scale: Scale = { mode: 'stack', h: 1, v: 1 };
 let selectedId: string | null = null;
 let freshId: string | null = null;
 let result: Evaluation | null = null;
@@ -29,9 +29,14 @@ let result: Evaluation | null = null;
 const view = (): ViewState => ({ stage, placement, scale, selectedId, freshId, result });
 
 function relayout(): void {
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  // 並べ方を先に決めて、ページの幅を切り替えてから、使える横幅を測る
+  const side = chooseMode(viewport) === 'side';
+  document.body.classList.toggle('side', side);
+  bookcaseEl.style.gap = side ? `${CONFIG.layout.sideGapPx}px` : '';
   const avail = bookcaseEl.parentElement?.clientWidth ?? window.innerWidth;
   // 本棚の枠（左右の木枠ぶん）を引く
-  scale = computeScale(stage, avail - 28, { width: window.innerWidth, height: window.innerHeight });
+  scale = computeScale(stage, avail - 28, viewport);
 }
 
 function render(): void {

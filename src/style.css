@@ -107,6 +107,16 @@ h1 {
 .shelf {
   flex: none;
 }
+
+/* PC など横長の画面：段を横に並べて、下の高さでそろえる */
+body.side .wrap,
+body.side .trayin {
+  max-width: 1120px;
+}
+body.side .bookcase {
+  flex-direction: row;
+  align-items: flex-end;
+}
 .plank {
   display: flex;
   justify-content: space-between;
