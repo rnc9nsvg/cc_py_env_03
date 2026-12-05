@@ -175,12 +175,15 @@ function catSvg(p: P3 & { paw: boolean }): string {
   s += box(x - 0.5, y + 0.68, z + 0.85, 0.16, 0.16, 0.22, C.catDark);
   s += rectY(y + 0.931, x - 0.85, x - 0.74, z + 0.5, z + 0.62, C.ink);
   s += rectY(y + 0.931, x - 0.5, x - 0.39, z + 0.5, z + 0.62, C.ink);
-  if (p.paw) {
-    s += box(x + 0.6, y + 0.05, z - 0.1, 0.55, 0.22, 0.16, C.cat);
-    const [tx, ty] = xy(x + 1.4, y + 1.6, z + 0.2);
-    s += `<text x="${tx}" y="${ty}" class="chui">ちょい</text>`;
-  }
+  if (p.paw) s += box(x + 0.6, y + 0.05, z - 0.1, 0.55, 0.22, 0.16, C.cat);
   return s;
+}
+
+/** 「ちょい」（猫が本を落とした直後）。ほかの物に隠れないように、いちばん上に描く */
+function catLabel(p: P3 & { paw: boolean }): string {
+  if (!p.paw) return '';
+  const [tx, ty] = xy(p.x, p.y, p.z + 1.8);
+  return `<text x="${tx}" y="${ty}" class="chui" text-anchor="middle">ちょい</text>`;
 }
 
 function binSvg(room: RoomDef, hot: boolean): string {
@@ -284,6 +287,7 @@ export function renderScene(room: RoomDef, s: RoomState, ui: SceneUi): string {
     shelf(room, s, ui) +
     things.map((t) => t.svg).join('') +
     sparkles(room, ui) +
+    catLabel(ui.cat) +
     dragSvg(room, s, ui)
   );
 }
