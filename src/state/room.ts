@@ -352,8 +352,14 @@ export function randomFloorSpot(
   return best ?? clampToFloor(room, w / 2, d * 0.3, r);
 }
 
-/** 休んでいる猫の体の範囲（猫の位置からの距離。絵は src/view/render.ts の catSvg） */
-export const CAT_BODY = { x0: -0.95, x1: 0.65, y0: -0.37, y1: 0.93, h: CAT_H } as const;
+/** 猫の体の範囲（猫の位置からの距離。絵は src/view/render.ts の catSvg。大きさは CONFIG.cat.size） */
+export const CAT_BODY = {
+  x0: -0.95 * CONFIG.cat.size,
+  x1: 0.65 * CONFIG.cat.size,
+  y0: -0.37 * CONFIG.cat.size,
+  y1: 0.93 * CONFIG.cat.size,
+  h: CAT_H,
+} as const;
 
 /**
  * 床の (x, y) に半径 r の物を置くと、休んでいる猫・ゴミ箱・洗濯かごの後ろに隠れるか（重なるときも）。

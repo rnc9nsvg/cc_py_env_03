@@ -1,7 +1,7 @@
 import { sillRange, spotOf } from '../data/room';
 import { randInt, shuffle } from '../lib/rng';
 import type { Dest, RoomDef, RoomState, Spot } from '../types';
-import { clampToFloor, floorRadius, storedPose } from './room';
+import { CAT_BODY, clampToFloor, floorRadius, storedPose } from './room';
 
 /** 猫のふるまい。時間（ms）と乱数は外から渡す。描画とは分けてある */
 
@@ -84,35 +84,46 @@ function groups(room: RoomDef, s: RoomState, busyId: string | null): Map<Furnitu
   return out;
 }
 
-/** 家具の上の、猫が乗る場所。物の真ん中（cx, cy）に寄せる */
+/**
+ * 猫の位置 v を、体（猫の位置から lo〜hi）が a〜b に収まるように寄せる。
+ * 収まらないほど家具が狭いときは、体の奥の端を a（壁の側）にそろえて、手前にはみ出させる
+ */
+function fit(v: number, a: number, b: number, lo: number, hi: number): number {
+  const [min, max] = [a - lo, b - hi];
+  return min > max ? min : Math.min(Math.max(v, min), max);
+}
+
+/** 家具の上の、猫が乗る場所。物の真ん中（cx, cy）に寄せて、猫の体（CAT_BODY）が家具の横や壁からはみ出さないようにする */
 function perch(room: RoomDef, f: Furniture, cx: number, cy: number): P3 {
-  const clamp = (v: number, a: number, b: number) => Math.min(Math.max(v, a), b);
+  const B = CAT_BODY;
+  const alongX = (x0: number, x1: number, depth: number, z: number): P3 => ({ x: fit(cx, x0, x1, B.x0, B.x1), y: fit(depth / 2, 0, depth, B.y0, B.y1), z });
   switch (f) {
     case 'bookshelf': {
       const b = room.bookshelf;
-      return { x: b.depth * 0.64, y: clamp(cy, b.y0 + 0.5, b.y1 - 0.5), z: b.height };
+      return { x: fit(b.depth / 2, 0, b.depth, B.x0, B.x1), y: fit(cy, b.y0, b.y1, B.y0, B.y1), z: b.height };
     }
     case 'toyShelf': {
       const t = room.toyShelf;
-      return { x: clamp(cx, t.x0 + 0.7, t.x1 - 0.5), y: t.depth * 0.5, z: t.height };
+      return alongX(t.x0, t.x1, t.depth, t.height);
     }
     case 'mugShelf': {
       const m = room.mugShelf;
-      return { x: clamp(cx, m.x0 + 0.7, m.x1 - 0.5), y: m.depth * 0.5, z: m.z + m.board * 2 + m.gap };
+      return alongX(m.x0, m.x1, m.depth, m.z + m.board * 2 + m.gap);
     }
     case 'sofa': {
+      // 背もたれの上に乗る（体は座面の上に出る）
       const s = room.sofa;
-      return { x: s.back + 0.45, y: clamp(cy, s.y0 + 0.6, s.y1 - 0.6), z: s.backH };
+      return { x: fit(s.back + 0.45, 0, s.depth, B.x0, B.x1), y: fit(cy, s.y0, s.y1, B.y0, B.y1), z: s.backH };
     }
     case 'windowsill': {
       // 植木鉢のあいだの板の上に乗る
       const w = sillRange(room);
-      return { x: clamp(cx, w.x0 + 0.7, w.x1 - 0.5), y: room.windowsill.depth * 0.5, z: w.z };
+      return alongX(w.x0, w.x1, room.windowsill.depth, w.z);
     }
     case 'basket': {
       // かごの縁に乗る
       const k = room.basket;
-      return { x: clamp(cx, k.x0 + 0.7, k.x1 - 0.5), y: k.depth * 0.5, z: k.height };
+      return alongX(k.x0, k.x1, k.depth, k.height);
     }
   }
 }

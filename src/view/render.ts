@@ -1,11 +1,11 @@
 import { CONFIG } from '../config';
-import { itemOf, sillRange, spotOf, spotsOf, toyCell } from '../data/room';
+import { CAT_H, itemOf, sillRange, spotOf, spotsOf, toyCell } from '../data/room';
 import { project } from '../iso/project';
 import type { P3 } from '../state/cat';
 import { BOOK_INSET, boxAt, CAT_BODY, extentOf, floorPose, innerRange, insertBook, rowSlots, trashExtent, type Box } from '../state/room';
 import type { Pose, RoomDef, RoomState, Spot } from '../types';
 import { FLOOR_THICK } from './layout';
-import { ball, box, flatCircle, floorShadow, poly, rectX, rectY, shade, xy } from './iso-svg';
+import { box, flatCircle, floorShadow, poly, rectX, rectY, shade, xy } from './iso-svg';
 import { ghostItem, itemSvg, trashSvg } from './items';
 import type { Target } from './targets';
 
@@ -268,34 +268,75 @@ function basket(room: RoomDef, s: RoomState, ui: SceneUi): string {
   return out;
 }
 
-function catSvg(p: P3 & { paw: boolean }): string {
-  const { x, y, z } = p;
+/**
+ * 猫。画面の上の平らな絵で描く（左を向いた、丸い体のしま猫）。(x, y, z) は体の下の真ん中。
+ * 大きさは CONFIG.cat.size（1 のときに CAT_BODY の箱に入る大きさで描いて、縮める）。
+ * 休んでいるときは目を閉じて丸くなり、散らかしに来ているときは目を開けて、しっぽをふる
+ */
+function catSvg(p: P3 & { paw: boolean }, resting: boolean, now: number): string {
+  const [X, Y] = xy(p.x, p.y, p.z);
+  const k = CONFIG.cat.size;
+  const dark = C.catDark;
+  const line = shade(C.cat, -0.42);
+  const sway = resting ? 0 : Math.sin(now / 260) * 5;
+  const o = `stroke="${line}" stroke-width="1.3" stroke-linejoin="round"`;
   let s = '';
-  s += box(x - 0.65, y - 0.37, z, 1.3, 0.75, 0.65, C.cat);
-  s += box(x + 0.45, y - 0.27, z + 0.45, 0.2, 0.2, 0.8, C.catDark);
-  s += box(x - 0.95, y + 0.23, z + 0.2, 0.7, 0.7, 0.65, C.cat);
-  s += box(x - 0.9, y + 0.28, z + 0.85, 0.16, 0.16, 0.22, C.catDark);
-  s += box(x - 0.5, y + 0.68, z + 0.85, 0.16, 0.16, 0.22, C.catDark);
-  s += rectY(y + 0.931, x - 0.85, x - 0.74, z + 0.5, z + 0.62, C.ink);
-  s += rectY(y + 0.931, x - 0.5, x - 0.39, z + 0.5, z + 0.62, C.ink);
-  if (p.paw) s += box(x + 0.6, y + 0.05, z - 0.1, 0.55, 0.22, 0.16, C.cat);
-  return s;
+  // しっぽ（体の後ろ）
+  s += resting
+    ? `<path d="M24 -4 C40 -2 40 10 22 9 C8 8 -6 9 -14 6" fill="none" stroke="${line}" stroke-width="8.6" stroke-linecap="round"/>` +
+      `<path d="M24 -4 C40 -2 40 10 22 9 C8 8 -6 9 -14 6" fill="none" stroke="${C.cat}" stroke-width="6" stroke-linecap="round"/>`
+    : `<path d="M22 -10 C34 -14 ${30 + sway} -34 ${24 + sway} -42" fill="none" stroke="${line}" stroke-width="8.6" stroke-linecap="round"/>` +
+      `<path d="M22 -10 C34 -14 ${30 + sway} -34 ${24 + sway} -42" fill="none" stroke="${C.cat}" stroke-width="6" stroke-linecap="round"/>` +
+      `<path d="M${29 + sway * 0.8} -30 L${26 + sway} -40" fill="none" stroke="${dark}" stroke-width="6" stroke-linecap="round"/>`;
+  // 体（まるいパン）と、背中のしま
+  s += `<path d="M-24 0 C-30 -18 -12 -30 6 -29 C24 -28 33 -16 30 -3 C28 6 -18 7 -24 0 Z" fill="${C.cat}" ${o}/>`;
+  s += `<path d="M2 -28 q3 6 0 11 M11 -27 q3 6 0 11 M20 -24 q2.5 5 0 9" fill="none" stroke="${dark}" stroke-width="2.6" stroke-linecap="round"/>`;
+  // 前足（白い足先）。「ちょい」のときは片方をのばす
+  s += `<ellipse cx="-17" cy="2" rx="5" ry="3" fill="#fff6ea" ${o}/>`;
+  s += p.paw
+    ? `<path d="M-14 -8 L-38 6" fill="none" stroke="${line}" stroke-width="7.6" stroke-linecap="round"/>` +
+      `<path d="M-14 -8 L-38 6" fill="none" stroke="${C.cat}" stroke-width="5" stroke-linecap="round"/>` +
+      `<circle cx="-39" cy="6.5" r="3.6" fill="#fff6ea" ${o}/>`
+    : `<ellipse cx="-7" cy="4" rx="5" ry="3" fill="#fff6ea" ${o}/>`;
+  // 頭：耳（内側はピンク）、顔、しま、口のまわりの白
+  const hx = -26;
+  const hy = resting ? -18 : -26;
+  s += `<path d="M${hx - 12} ${hy - 5} L${hx - 10} ${hy - 20} L${hx - 2} ${hy - 10} Z M${hx + 3} ${hy - 10} L${hx + 11} ${hy - 19} L${hx + 12} ${hy - 4} Z" fill="${C.cat}" ${o}/>`;
+  s += `<path d="M${hx - 9.5} ${hy - 8} L${hx - 9} ${hy - 15} L${hx - 5} ${hy - 10} Z M${hx + 5} ${hy - 10} L${hx + 9} ${hy - 14} L${hx + 9.5} ${hy - 7} Z" fill="#f2b8a8"/>`;
+  s += `<ellipse cx="${hx}" cy="${hy}" rx="13.5" ry="11.5" fill="${C.cat}" ${o}/>`;
+  s += `<path d="M${hx - 3} ${hy - 11} l1 4 M${hx} ${hy - 11.5} l0 4.5 M${hx + 3} ${hy - 11} l-1 4" fill="none" stroke="${dark}" stroke-width="1.8" stroke-linecap="round"/>`;
+  s += `<ellipse cx="${hx}" cy="${hy + 5}" rx="6.5" ry="4.2" fill="#fff6ea"/>`;
+  s += resting
+    ? `<path d="M${hx - 8} ${hy - 1} q2.5 2.2 5 0 M${hx + 3} ${hy - 1} q2.5 2.2 5 0" fill="none" stroke="${C.ink}" stroke-width="1.4" stroke-linecap="round"/>`
+    : `<ellipse cx="${hx - 5}" cy="${hy - 1}" rx="1.9" ry="2.6" fill="${C.ink}"/><ellipse cx="${hx + 5}" cy="${hy - 1}" rx="1.9" ry="2.6" fill="${C.ink}"/>` +
+      `<circle cx="${hx - 4.4}" cy="${hy - 2}" r=".7" fill="#fff"/><circle cx="${hx + 5.6}" cy="${hy - 2}" r=".7" fill="#fff"/>`;
+  s += `<path d="M${hx - 1.6} ${hy + 3} L${hx + 1.6} ${hy + 3} L${hx} ${hy + 4.8} Z" fill="#e58a8a"/>`;
+  s += `<path d="M${hx - 3} ${hy + 6} q1.5 1.5 3 0 q1.5 1.5 3 0" fill="none" stroke="${line}" stroke-width=".9" stroke-linecap="round"/>`;
+  return `<g class="cat" transform="translate(${X} ${Y}) scale(${k})">${s}</g>`;
 }
 
-/** 鳥。小さいので、画面の上の平らな絵で描く（飛ぶ向きで左右を反転） */
+/** 鳥。小さいので、画面の上の平らな絵で描く（飛ぶ向きで左右を反転）。羽をぱたぱた動かす */
 function birdSvg(b: P3 & { right: boolean; alpha: number }, now: number): string {
   const [X, Y] = xy(b.x, b.y, b.z);
-  const wy = (-6 * Math.sin(now / 45)).toFixed(1);
+  const flap = Math.sin(now / 45);
   const sx = b.right ? 1 : -1;
+  const line = shade(C.bird, -0.4);
+  const o = `stroke="${line}" stroke-width="1" stroke-linejoin="round"`;
   return (
     `<g class="bird" opacity="${b.alpha.toFixed(2)}" transform="translate(${X} ${Y}) scale(${sx} 1)">` +
-    `<path d="M-13 -2 L-20 -6 L-18 2 Z" fill="${shade(C.bird, -0.25)}"/>` +
-    `<ellipse cx="0" cy="0" rx="13" ry="8" fill="${C.bird}"/>` +
-    `<ellipse cx="2" cy="3" rx="8" ry="4.5" fill="#e8f1f8"/>` +
-    `<circle cx="10" cy="-6" r="6.5" fill="${C.bird}"/>` +
-    `<path d="M15.5 -7 L21 -5 L15.5 -3.5 Z" fill="#f0a040"/>` +
-    `<circle cx="12" cy="-7.5" r="1.4" fill="${C.ink}"/>` +
-    `<path d="M-4 -3 Q-2 ${wy} 6 -3 Z" fill="${shade(C.bird, -0.15)}" stroke="${shade(C.bird, -0.3)}" stroke-width="1"/>` +
+    // しっぽ
+    `<path d="M-10 -1 L-22 -7 L-19 -1.5 L-23 3 Z" fill="${shade(C.bird, -0.2)}" ${o}/>` +
+    // 体（しずくの形）と、白いおなか
+    `<path d="M-13 0 C-10 -10 8 -13 15 -5 C17 2 8 8 -2 7 C-8 6 -12 4 -13 0 Z" fill="${C.bird}" ${o}/>` +
+    `<path d="M-6 5 C0 8 9 6 13 0 C10 -1 2 1 -6 5 Z" fill="#eef5fb"/>` +
+    // 頭、ほっぺ、目、くちばし
+    `<circle cx="11" cy="-7" r="6.6" fill="${C.bird}" ${o}/>` +
+    `<ellipse cx="10.5" cy="-4" rx="2.2" ry="1.4" fill="#f4a7a7" opacity=".8"/>` +
+    `<circle cx="13" cy="-8.5" r="1.5" fill="${C.ink}"/><circle cx="13.5" cy="-9" r=".5" fill="#fff"/>` +
+    `<path d="M16.8 -8.6 L22 -6.6 L16.8 -4.8 Z" fill="#f0a040" stroke="${shade('#f0a040', -0.3)}" stroke-width=".8" stroke-linejoin="round"/>` +
+    // 羽（肩を中心に上下にふる）
+    `<g transform="rotate(${(-flap * 38).toFixed(1)} 2 -4)"><path d="M3 -4 C-3 -14 -13 -13 -17 -8 C-13 -7 -14 -4 -10 -3 C-7 -1 -2 -1 3 -4 Z" fill="${shade(C.bird, -0.12)}" ${o}/>` +
+    `<path d="M-13 -7.5 L-6 -5.5 M-11 -4 L-4 -3.5" stroke="${line}" stroke-width=".8" fill="none"/></g>` +
     '</g>'
   );
 }
@@ -442,7 +483,7 @@ function scene(room: RoomDef, s: RoomState, ui: SceneUi): Drawable[] {
     {
       box: { x0: c.x + CAT_BODY.x0, y0: c.y + CAT_BODY.y0, z0: c.z, x1: c.x + CAT_BODY.x1, y1: c.y + CAT_BODY.y1, z1: c.z + CAT_BODY.h },
       layer: 2,
-      svg: catSvg(c),
+      svg: catSvg(c, c.z < 1e-6 && Math.abs(c.x - room.catRest.x) < 1e-6 && Math.abs(c.y - room.catRest.y) < 1e-6, ui.now),
     },
   ];
   const bd = ui.bird;
@@ -453,7 +494,7 @@ function scene(room: RoomDef, s: RoomState, ui: SceneUi): Drawable[] {
 /** 床の影（家具や物より先に描く） */
 function shadows(room: RoomDef, ui: SceneUi): string {
   let out = floorShadow(room.bin.x, room.bin.y, room.bin.r * 1.1);
-  if (ui.cat.z < 0.05) out += floorShadow(ui.cat.x, ui.cat.y, 0.75);
+  if (ui.cat.z < 0.05) out += floorShadow(ui.cat.x - 0.1 * CONFIG.cat.size, ui.cat.y + 0.1 * CONFIG.cat.size, 0.72 * CONFIG.cat.size);
   if (ui.bird) out += `<g opacity="${(ui.bird.alpha * 0.8).toFixed(2)}">${floorShadow(ui.bird.x, ui.bird.y, 0.22)}</g>`;
   return out;
 }
@@ -462,7 +503,7 @@ function shadows(room: RoomDef, ui: SceneUi): string {
 function labels(ui: SceneUi): string {
   let out = '';
   if (ui.cat.paw) {
-    const [tx, ty] = xy(ui.cat.x, ui.cat.y, ui.cat.z + 1.8);
+    const [tx, ty] = xy(ui.cat.x, ui.cat.y, ui.cat.z + CAT_H + 0.6);
     out += `<text x="${tx}" y="${ty}" class="chui" text-anchor="middle">ちょい</text>`;
   }
   if (ui.bird?.peep) {
@@ -478,7 +519,7 @@ function dragSvg(room: RoomDef, s: RoomState, ui: SceneUi): string {
   const lift = CONFIG.feel.dragLiftPx;
   const t = s.trash[d.id];
   let inner = '';
-  if (t) inner = t.kind === 'paper' ? ball(0, 0, 0, t.r, '#f6f3ec') : trashSvg(t, 0, 0, 0, false);
+  if (t) inner = trashSvg(t, 0, 0, 0, false);
   else {
     const it = itemOf(room, d.id);
     if (it) inner = itemSvg(room, it, { x: 0, y: 0, z: 0, face: it.shape === 'book' || it.shape === 'cushion' ? 'x' : 'y', lying: false });
