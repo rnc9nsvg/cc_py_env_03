@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { footprints, ROOM, shapeOf, spotsOf } from '../src/data/room';
+import { footprints, ROOM, spotsOf } from '../src/data/room';
 import {
   addTrash,
   canPlace,
@@ -26,6 +26,8 @@ const books = ofKind('book');
 const toys = ofKind('toy');
 const mugs = ofKind('mug');
 const cushions = ofKind('cushion');
+const plants = ofKind('plant');
+const clothes = ofKind('cloth');
 const spotIds = (k: Kind) => spotsOf(ROOM).filter((s) => s.kind === k).map((s) => s.id);
 const empty = (): RoomState => ({ levels: [[], [], []], spots: {}, floor: {}, trash: {} });
 
@@ -67,6 +69,8 @@ describe('最初の状態', () => {
       expect(onFloor('toy')).toBe(ROOM.start.toy);
       expect(onFloor('mug')).toBe(ROOM.start.mug);
       expect(onFloor('cushion')).toBe(ROOM.start.cushion);
+      expect(onFloor('plant')).toBe(ROOM.start.plant);
+      expect(onFloor('cloth')).toBe(ROOM.start.cloth);
       expect(Object.keys(s.trash)).toHaveLength(ROOM.start.trash);
       expect(isClean(s)).toBe(false);
     }
@@ -79,7 +83,7 @@ describe('最初の状態', () => {
     }
   });
 
-  it('床の物は、休んでいる猫やゴミ箱の後ろに隠れない', () => {
+  it('床の物は、休んでいる猫・ゴミ箱・洗濯かごの後ろに隠れない', () => {
     for (let seed = 1; seed <= 300; seed++) {
       const s = initialState(ROOM, seed);
       for (const [id, p] of Object.entries(s.floor)) expect(hiddenOnFloor(ROOM, p.x, p.y, floorRadius(ROOM, s, id)), `${seed} ${id}`).toBe(false);
@@ -90,15 +94,17 @@ describe('最初の状態', () => {
 describe('床の物が隠れるか', () => {
   const c = ROOM.catRest;
   const b = ROOM.bin;
-  it('猫のいる所とそのすぐ奥、ゴミ箱のすぐ奥は隠れる', () => {
+  it('猫のいる所とそのすぐ奥、ゴミ箱のすぐ奥、洗濯かごのすぐ左奥は隠れる', () => {
     expect(hiddenOnFloor(ROOM, c.x, c.y, 0.2)).toBe(true);
     expect(hiddenOnFloor(ROOM, c.x - 1.2, c.y - 0.8, 0.2)).toBe(true);
     expect(hiddenOnFloor(ROOM, b.x - 0.9, b.y - 0.9, 0.2)).toBe(true);
+    expect(hiddenOnFloor(ROOM, ROOM.basket.x0 - 0.15, 0.35, 0.2)).toBe(true);
   });
   it('猫やゴミ箱より手前や、画面の上で離れている所は隠れない', () => {
     expect(hiddenOnFloor(ROOM, c.x + 1.2, c.y, 0.2)).toBe(false);
     expect(hiddenOnFloor(ROOM, c.x - 1.5, c.y + 1.4, 0.2)).toBe(false);
     expect(hiddenOnFloor(ROOM, b.x + 0.9, b.y, 0.2)).toBe(false);
+    expect(hiddenOnFloor(ROOM, (ROOM.basket.x0 + ROOM.basket.x1) / 2, ROOM.basket.depth + 0.4, 0.2)).toBe(false);
     expect(hiddenOnFloor(ROOM, c.x - 4, c.y - 4, 0.2)).toBe(false);
     expect(hiddenOnFloor(ROOM, c.x + 2, c.y - 3, 0.2)).toBe(false);
   });
@@ -121,11 +127,13 @@ describe('しまえるか', () => {
     for (const spot of spotsOf(ROOM)) expect(canPlace(ROOM, empty(), books[0]!, { at: 'spot', spot: spot.id })).toEqual({ ok: false, reason: 'kind' });
   });
 
-  it('おもちゃはおもちゃ棚、マグはマグの棚、クッションはソファの、空いている所ならどこでも入る', () => {
+  it('おもちゃはおもちゃ棚、マグはマグの棚、クッションはソファ、植木鉢は窓辺、服は洗濯かごの、空いている所ならどこでも入る', () => {
     const cases: [string[], Kind][] = [
       [toys, 'toy'],
       [mugs, 'mug'],
       [cushions, 'cushion'],
+      [plants, 'plant'],
+      [clothes, 'cloth'],
     ];
     for (const [ids, kind] of cases) {
       for (const spot of spotsOf(ROOM)) {
@@ -209,8 +217,9 @@ describe('しまう・取り出す・床に置く・捨てる', () => {
   });
 
   it('床に置くと、家具やゴミ箱にめり込まないところ（家具の前）へずれる', () => {
-    for (const id of [books[0]!, toys[0]!, cushions[0]!]) {
-      const r = Math.max(...[shapeOf(ROOM, id)!.w, shapeOf(ROOM, id)!.d, shapeOf(ROOM, id)!.h]) / 2;
+    for (const id of [books[0]!, toys[0]!, cushions[0]!, plants[0]!, clothes[0]!]) {
+      // 床に置いたときの半径（本・おもちゃ・クッションは、いちばん長い辺の半分と同じ。植木鉢は立てて置くので、高さは入らない）
+      const r = floorRadius(ROOM, empty(), id);
       for (const f of footprints(ROOM)) {
         const s = placeOnFloor(ROOM, empty(), id, (f.x0 + f.x1) / 2, (f.y0 + f.y1) / 2);
         const p = s.floor[id]!;

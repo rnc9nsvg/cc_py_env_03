@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
 import { ROOM, spotOf } from '../src/data/room';
 import { createRng } from '../src/lib/rng';
-import { catPose, planMess, type CatConfig, type Furniture } from '../src/state/cat';
+import { catPose, FURNITURE_OF, planMess, type CatConfig, type Furniture } from '../src/state/cat';
 import { clampToFloor, floorRadius, locate } from '../src/state/room';
 import type { RoomState } from '../src/types';
 import { cleanRoom } from './helpers';
 
 const cfg = CONFIG.cat;
 
-const FURNITURE_OF_KIND = { toy: 'toyShelf', mug: 'mugShelf', cushion: 'sofa' } as const;
+const FURNITURE_OF_KIND = { toy: 'toyShelf', mug: 'mugShelf', cushion: 'sofa', plant: 'windowsill', cloth: 'basket' } as const;
 
 describe('何を落とすか', () => {
   it('家具を決めた数だけ（重ならないように）回って、家具ごとに1〜3個、順番に、その家具の前の床に落とす', () => {
@@ -56,6 +56,8 @@ describe('何を落とすか', () => {
         if (f === 'sofa') expect(st.to.x).toBeGreaterThan(ROOM.sofa.depth);
         if (f === 'toyShelf') expect(st.to.y).toBeGreaterThan(ROOM.toyShelf.depth);
         if (f === 'mugShelf') expect(st.to.y).toBeGreaterThan(ROOM.mugShelf.depth);
+        if (f === 'windowsill') expect(st.to.y).toBeGreaterThan(ROOM.windowsill.depth);
+        if (f === 'basket') expect(st.to.y).toBeGreaterThan(ROOM.basket.depth);
       }
       expect(plan.start).toBe(1000);
       const last = plan.stops[plan.stops.length - 1]!;
@@ -64,11 +66,12 @@ describe('何を落とすか', () => {
     }
   });
 
-  it('本棚・おもちゃ棚・マグの棚・ソファのどれも選ばれることがある', () => {
+  it('本棚・おもちゃ棚・マグの棚・ソファ・窓辺・洗濯かごのどれも選ばれることがある', () => {
     const s = cleanRoom();
     const seen = new Set<Furniture>();
     for (let seed = 1; seed <= 200; seed++) for (const st of planMess(ROOM, s, 0, createRng(seed), cfg)!.stops) seen.add(st.furniture);
-    expect([...seen].sort()).toEqual(['bookshelf', 'mugShelf', 'sofa', 'toyShelf']);
+    expect([...seen].sort()).toEqual(['basket', 'bookshelf', 'mugShelf', 'sofa', 'toyShelf', 'windowsill']);
+    expect(Object.values(FURNITURE_OF).sort()).toEqual(['basket', 'mugShelf', 'sofa', 'toyShelf', 'windowsill']);
   });
 
   it('物がある家具が決めた数より少なければ、ある分だけ回る', () => {
@@ -107,6 +110,8 @@ describe('猫のいる場所', () => {
       toyShelf: ROOM.toyShelf.height,
       mugShelf: ROOM.mugShelf.z + ROOM.mugShelf.board * 2 + ROOM.mugShelf.gap,
       sofa: ROOM.sofa.backH,
+      windowsill: ROOM.window.z0,
+      basket: ROOM.basket.height,
     };
     for (let seed = 1; seed <= 40; seed++) {
       const plan = planMess(ROOM, s, 0, createRng(seed), cfg)!;

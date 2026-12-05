@@ -58,7 +58,7 @@ describe('つかむ物（触った位置から計算する）', () => {
     return p.face === 'x' ? (project(p.x + sh.d / 2, p.y, p.z + sh.h / 2) as [number, number]) : (project(p.x, p.y + sh.d / 2, p.z + sh.h / 2) as [number, number]);
   }
 
-  it('しまってある物は、どれも前の面の真ん中を触るとその物をつかめる（本棚の本・おもちゃ・マグ・クッション）', () => {
+  it('しまってある物は、どれも前の面の真ん中を触るとその物をつかめる（本棚の本・おもちゃ・マグ・クッション・植木鉢・服）', () => {
     for (const seed of [1, 2, 3]) {
       const s = cleanRoom(seed);
       const stored = [...s.levels.flat(), ...Object.values(s.spots)];
@@ -153,9 +153,9 @@ describe('どこに置こうとしているか', () => {
     if (t.kind === 'level') expect(t.below.x).toBe(ROOM.bookshelf.depth);
   });
 
-  it('おもちゃ・マグ・クッションは、合う置き場の上で離すと入る。合わない・ふさがっている所は入らない', () => {
+  it('おもちゃ・マグ・クッション・植木鉢・服は、合う置き場の上で離すと入る。合わない・ふさがっている所は入らない', () => {
     let s: RoomState = { levels: [[], [], []], spots: {}, floor: {}, trash: {} };
-    for (const id of ['ball1', 'block1', 'mug1', 'cushion1']) s = placeOnFloor(ROOM, s, id, 5, 5);
+    for (const id of ['ball1', 'block1', 'mug1', 'cushion1', 'plant1', 'socks1', 'shirt2']) s = placeOnFloor(ROOM, s, id, 5, 5);
     const at = (id: string, kind: string, i = 0) => {
       const [X, Y] = centerOf(spotQuad(spot(kind, i)));
       return targetAt(ROOM, s, id, X, Y, 10);
@@ -163,17 +163,23 @@ describe('どこに置こうとしているか', () => {
     expect(at('ball1', 'toy')).toMatchObject({ kind: 'spot', spot: spot('toy').id, ok: true });
     expect(at('mug1', 'mug', 2)).toMatchObject({ kind: 'spot', spot: spot('mug', 2).id, ok: true });
     expect(at('cushion1', 'cushion', 1)).toMatchObject({ kind: 'spot', spot: spot('cushion', 1).id, ok: true });
+    expect(at('plant1', 'plant', 1)).toMatchObject({ kind: 'spot', spot: spot('plant', 1).id, ok: true });
+    expect(at('socks1', 'cloth', 3)).toMatchObject({ kind: 'spot', spot: spot('cloth', 3).id, ok: true });
     expect(at('mug1', 'toy')).toMatchObject({ kind: 'spot', ok: false, why: 'kind' });
+    expect(at('plant1', 'mug')).toMatchObject({ kind: 'spot', ok: false, why: 'kind' });
+    expect(at('socks1', 'plant')).toMatchObject({ kind: 'spot', ok: false, why: 'kind' });
     s = putInSpot(s, 'block1', spot('toy').id);
     expect(at('ball1', 'toy')).toMatchObject({ kind: 'spot', ok: false, why: 'taken' });
+    s = putInSpot(s, 'shirt2', spot('cloth', 3).id);
+    expect(at('socks1', 'cloth', 3)).toMatchObject({ kind: 'spot', ok: false, why: 'taken' });
   });
 
   it('どの置き場も、画面に見えている置き場の真ん中（点線の真ん中）で離すと、その置き場に入る', () => {
     let s: RoomState = { levels: [[], [], []], spots: {}, floor: {}, trash: {} };
-    const who = { toy: 'ball1', mug: 'mug1', cushion: 'cushion1' } as const;
+    const who = { toy: 'ball1', mug: 'mug1', cushion: 'cushion1', plant: 'plant1', cloth: 'shirt1' } as const;
     for (const id of Object.values(who)) s = placeOnFloor(ROOM, s, id, 5, 5);
     for (const sp of spotsOf(ROOM)) {
-      const h = ROOM.shapes[sp.kind === 'toy' ? 'ball' : sp.kind].h;
+      const h = shapeOf(ROOM, who[sp.kind])!.h;
       for (const dz of [0.02, h / 2]) {
         const [X, Y] = project(sp.x, sp.y, sp.z + dz);
         expect(targetAt(ROOM, s, who[sp.kind], X, Y, 10), `${sp.id} dz=${dz}`).toMatchObject({ kind: 'spot', spot: sp.id, ok: true });

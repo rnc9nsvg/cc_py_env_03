@@ -1,4 +1,4 @@
-import { BOOK_GAP, footprints, innerRange, itemOf, shapeOf, spotOf, spotsOf } from '../data/room';
+import { BOOK_GAP, CAT_H, footprints, innerRange, itemOf, KINDS, shapeOf, spotOf, spotsOf } from '../data/room';
 import { createRng, shuffle } from '../lib/rng';
 import type { Dest, FloorPos, Kind, Loc, Pose, RoomDef, RoomState, ShapeDef, TrashDef } from '../types';
 
@@ -8,7 +8,6 @@ export { BOOK_GAP, innerRange };
 export const BOOK_INSET = 0.06;
 /** 床に置いた物を、壁や家具からこれだけ離す（マス） */
 const FLOOR_MARGIN = 0.08;
-const KINDS: readonly Kind[] = ['book', 'toy', 'mug', 'cushion'];
 
 export interface RowSlot {
   id: string;
@@ -288,19 +287,21 @@ export function randomFloorSpot(
 }
 
 /** 休んでいる猫の体の範囲（猫の位置からの距離。絵は src/view/render.ts の catSvg） */
-export const CAT_BODY = { x0: -0.95, x1: 0.65, y0: -0.37, y1: 0.93, h: 1.1 } as const;
+export const CAT_BODY = { x0: -0.95, x1: 0.65, y0: -0.37, y1: 0.93, h: CAT_H } as const;
 
 /**
- * 床の (x, y) に半径 r の物を置くと、休んでいる猫かゴミ箱の後ろに隠れるか（重なるときも）。
- * 画面の上で、物の床の範囲と猫・ゴミ箱の絵の範囲（どちらも外側の四角で見る）が重なっていて、
+ * 床の (x, y) に半径 r の物を置くと、休んでいる猫・ゴミ箱・洗濯かごの後ろに隠れるか（重なるときも）。
+ * 画面の上で、物の床の範囲と猫・ゴミ箱・洗濯かごの絵の範囲（どれも外側の四角で見る）が重なっていて、
  * 物がそれより手前（後から描かれる側）でなければ、隠れるとみなす
  */
 export function hiddenOnFloor(room: RoomDef, x: number, y: number, r: number): boolean {
   const c = room.catRest;
   const b = room.bin;
+  const k = room.basket;
   const talls = [
     { x0: c.x + CAT_BODY.x0, x1: c.x + CAT_BODY.x1, y0: c.y + CAT_BODY.y0, y1: c.y + CAT_BODY.y1, h: CAT_BODY.h },
     { x0: b.x - b.r, x1: b.x + b.r, y0: b.y - b.r, y1: b.y + b.r, h: b.h },
+    { x0: k.x0, x1: k.x1, y0: 0, y1: k.depth, h: k.height },
   ];
   const [x0, x1, y0, y1] = [x - r, x + r, y - r, y + r];
   return talls.some((t) => {
@@ -327,7 +328,7 @@ export function initialState(room: RoomDef, seed: number): RoomState {
     });
     levels[best]?.push(b.id);
   }
-  for (const k of ['toy', 'mug', 'cushion'] as const) {
+  for (const k of KINDS.filter((x) => x !== 'book')) {
     const spots = shuffle(rng, spotsOf(room).filter((sp) => sp.kind === k));
     ofKind(k).forEach((it, i) => {
       const sp = spots[i];
