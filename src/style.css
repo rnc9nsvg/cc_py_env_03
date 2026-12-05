@@ -120,6 +120,13 @@ h1 span,
 .item {
   cursor: grab;
 }
+/* 物の縁の細い線（床の山の中でも、物どうしの境目がわかるように） */
+.item,
+.dragging {
+  stroke: rgba(60, 40, 25, 0.38);
+  stroke-width: 0.7;
+  stroke-linejoin: round;
+}
 .item.sel polygon,
 .item.sel circle,
 .item.sel ellipse,
