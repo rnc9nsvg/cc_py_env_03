@@ -4,9 +4,9 @@
  */
 
 /** しまう場所の種類 */
-export type Kind = 'book' | 'toy' | 'mug' | 'cushion';
+export type Kind = 'book' | 'toy' | 'mug' | 'cushion' | 'plant' | 'cloth';
 
-export type ShapeId = 'book' | 'ball' | 'block' | 'car' | 'mug' | 'cushion';
+export type ShapeId = 'book' | 'ball' | 'block' | 'car' | 'mug' | 'cushion' | 'plant' | 'shirt' | 'socks';
 
 export interface ShapeDef {
   kind: Kind;
@@ -87,6 +87,27 @@ export interface SofaDef {
   seats: number;
 }
 
+/** 窓の下の板（窓辺）。植木鉢を置く。上の面の高さは窓の下の端（window.z0） */
+export interface WindowsillDef {
+  depth: number;
+  /** 板の厚み */
+  board: number;
+  /** 窓より左右にはみ出す長さ */
+  over: number;
+  spots: number;
+}
+
+/** 右の壁ぞいの床に置いた洗濯かご。服を横に1列に並べて入れる。前と右の面は網になっていて、中が見える */
+export interface BasketDef {
+  x0: number;
+  x1: number;
+  depth: number;
+  height: number;
+  /** 底と壁の厚み */
+  wall: number;
+  spots: number;
+}
+
 export interface BinDef {
   x: number;
   y: number;
@@ -101,6 +122,8 @@ export interface RoomDef {
   toyShelf: ToyShelfDef;
   mugShelf: MugShelfDef;
   sofa: SofaDef;
+  windowsill: WindowsillDef;
+  basket: BasketDef;
   bin: BinDef;
   rug: { x0: number; y0: number; x1: number; y1: number };
   window: { x0: number; x1: number; z0: number; z1: number };
@@ -111,7 +134,7 @@ export interface RoomDef {
 }
 
 /**
- * 決まった置き場（おもちゃ棚のマス・マグの棚・ソファの席）。room.json から計算して作る。
+ * 決まった置き場（おもちゃ棚のマス・マグの棚・ソファの席・窓辺・洗濯かご）。room.json から計算して作る。
  * 物は (x, y, z) を底の真ん中にして置く。
  */
 export interface Spot {

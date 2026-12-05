@@ -1,6 +1,6 @@
 import './style.css';
 import { CONFIG } from './config';
-import { ROOM, spotOf } from './data/room';
+import { KIND_NAME, ROOM, spotOf } from './data/room';
 import { installPointer } from './input/pointer';
 import { createRng, randomSeed } from './lib/rng';
 import { birdPose } from './state/bird';
@@ -58,12 +58,13 @@ function toast(text: string): void {
   toastEl.dataset.t = String(window.setTimeout(() => toastEl.classList.remove('on'), CONFIG.feel.toastMs));
 }
 
-const KIND_NAME: Record<Kind, string> = { book: '本', toy: 'おもちゃ', mug: 'マグ', cushion: 'クッション' };
 const HINT: Record<Kind, string> = {
   book: '本：本棚のどの段でも',
   toy: 'おもちゃ：おもちゃ棚の空いているマスへ',
   mug: 'マグ：窓の右の棚へ',
   cushion: 'クッション：ソファの空いている席へ',
+  plant: '植木鉢：窓辺の空いている所へ',
+  cloth: '服：洗濯かごの空いている所へ',
 };
 const TRASH_NAME: Record<TrashKind, string> = { paper: '紙くず', twig: '小枝', leaf: '葉っぱ' };
 

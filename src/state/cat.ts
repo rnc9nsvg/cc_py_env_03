@@ -1,4 +1,4 @@
-import { spotOf } from '../data/room';
+import { sillRange, spotOf } from '../data/room';
 import { randInt, shuffle } from '../lib/rng';
 import type { Dest, RoomDef, RoomState, Spot } from '../types';
 import { clampToFloor, floorRadius, storedPose } from './room';
@@ -23,7 +23,7 @@ export interface P3 {
   z: number;
 }
 
-export type Furniture = 'bookshelf' | 'toyShelf' | 'mugShelf' | 'sofa';
+export type Furniture = 'bookshelf' | 'toyShelf' | 'mugShelf' | 'sofa' | 'windowsill' | 'basket';
 
 export interface MessStep {
   id: string;
@@ -59,7 +59,7 @@ export interface MessPlan {
 
 const JUMP_HEIGHT = 1.2;
 
-const FURNITURE_OF: Record<Spot['kind'], Furniture> = { toy: 'toyShelf', mug: 'mugShelf', cushion: 'sofa' };
+export const FURNITURE_OF: Record<Spot['kind'], Furniture> = { toy: 'toyShelf', mug: 'mugShelf', cushion: 'sofa', plant: 'windowsill', cloth: 'basket' };
 
 interface Held {
   id: string;
@@ -104,6 +104,16 @@ function perch(room: RoomDef, f: Furniture, cx: number, cy: number): P3 {
       const s = room.sofa;
       return { x: s.back + 0.45, y: clamp(cy, s.y0 + 0.6, s.y1 - 0.6), z: s.backH };
     }
+    case 'windowsill': {
+      // 植木鉢のあいだの板の上に乗る
+      const w = sillRange(room);
+      return { x: clamp(cx, w.x0 + 0.7, w.x1 - 0.5), y: room.windowsill.depth * 0.5, z: w.z };
+    }
+    case 'basket': {
+      // かごの縁に乗る
+      const k = room.basket;
+      return { x: clamp(cx, k.x0 + 0.7, k.x1 - 0.5), y: k.depth * 0.5, z: k.height };
+    }
   }
 }
 
@@ -118,6 +128,10 @@ function frontOf(room: RoomDef, f: Furniture): { face: 'x' | 'y'; plane: number 
       return { face: 'y', plane: room.toyShelf.depth };
     case 'mugShelf':
       return { face: 'y', plane: room.mugShelf.depth };
+    case 'windowsill':
+      return { face: 'y', plane: room.windowsill.depth };
+    case 'basket':
+      return { face: 'y', plane: room.basket.depth };
   }
 }
 

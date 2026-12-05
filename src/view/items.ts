@@ -1,9 +1,9 @@
 import { CONFIG } from '../config';
 import { extentOf, trashExtent } from '../state/room';
 import type { ItemDef, Pose, RoomDef, TrashDef } from '../types';
-import { ball, box, cylinder, flatCircle, ghostBox, rectX, rectY, shade, xy } from './iso-svg';
+import { ball, box, cylinder, flatCircle, ghostBox, poly, rectX, rectY, shade, xy } from './iso-svg';
 
-/** 物（本・おもちゃ・マグ・クッション）とゴミの形を、SVG の文字列にする */
+/** 物（本・おもちゃ・マグ・クッション・植木鉢・服）とゴミの形を、SVG の文字列にする */
 
 const PAGE = '#f7f1e3';
 const PAPER = '#f6f3ec';
@@ -122,6 +122,73 @@ function cushion(room: RoomDef, it: ItemDef, pose: Pose): string {
   return box(x0, y0, z0, dx, dy, dz, it.color) + `<circle cx="${bx}" cy="${by}" r="${(0.05 * S).toFixed(1)}" fill="${shade(it.color, -0.3)}"/>`;
 }
 
+const SOIL = '#6b4a32';
+const LEAVES = ['#5c9a4f', '#6aa85a', '#7cb866'];
+
+/** 植木鉢：鉢（円柱）と土、こんもりした葉っぱ */
+function plant(room: RoomDef, it: ItemDef, pose: Pose): string {
+  const S = CONFIG.view.unitPx;
+  const sh = room.shapes[it.shape];
+  const r = (sh.w / 2) * 0.8;
+  const ph = sh.h * 0.42;
+  const { x, y, z } = pose;
+  let s = cylinder(x, y, z, r, ph, it.color, shade(it.color, 0.15), `stroke="${shade(it.color, -0.3)}" stroke-width=".8"`);
+  s += flatCircle(x, y, z + ph, r * 0.8, SOIL);
+  // 葉っぱ：奥から手前の順に、丸を3つ重ねる（いちばん上の丸の上の端が、物の高さ）
+  const top = sh.h - ph;
+  const k = sh.w;
+  const blobs: [number, number, number, number][] = [
+    [k * 0.2, -k * 0.16, top * 0.42, k * 0.3],
+    [-k * 0.2, k * 0.14, top * 0.38, k * 0.3],
+    [0, 0, top - k * 0.34, k * 0.34],
+  ];
+  blobs.forEach(([dx, dy, dz, rr], i) => {
+    const [X, Y] = xy(x + dx, y + dy, z + ph + dz);
+    const c = LEAVES[i % LEAVES.length] as string;
+    s += `<circle cx="${X}" cy="${Y}" r="${(rr * S).toFixed(1)}" fill="${c}" stroke="${shade(c, -0.3)}" stroke-width="1"/>`;
+  });
+  const [hx, hy] = xy(x - 0.04, y - 0.04, z + ph + top - k * 0.2);
+  s += `<circle cx="${hx}" cy="${hy}" r="${(0.04 * S).toFixed(1)}" fill="#fff" opacity=".35"/>`;
+  return s;
+}
+
+/** 箱の上の面の、u（横幅の向き）・v（奥から手前の向き）で決めた点 */
+function onTop(x0: number, y0: number, z: number, face: 'x' | 'y') {
+  return (u: number, v: number): [number, number, number] => (face === 'y' ? [x0 + u, y0 + v, z] : [x0 + v, y0 + u, z]);
+}
+
+/** たたんだTシャツ：平らな箱と、えり、そでをたたんだ線 */
+function shirt(room: RoomDef, it: ItemDef, pose: Pose): string {
+  const { x0, y0, z0, dx, dy, dz } = corner(room, it, pose);
+  const [W, D] = pose.face === 'y' ? [dx, dy] : [dy, dx];
+  const P = onTop(x0, y0, z0 + dz, pose.face);
+  const dark = shade(it.color, -0.22);
+  const line = (u: number) => {
+    const [a, b] = [xy(...P(u, 0.03)), xy(...P(u, D - 0.03))];
+    return `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${dark}" stroke-width="1"/>`;
+  };
+  return (
+    box(x0, y0, z0, dx, dy, dz, it.color) +
+    line(W * 0.27) +
+    line(W * 0.73) +
+    poly([P(W / 2 - 0.09, 0), P(W / 2 + 0.09, 0), P(W / 2 + 0.05, 0.08), P(W / 2 - 0.05, 0.08)], dark)
+  );
+}
+
+/** 丸めたくつした：小さな箱と、はき口の白い帯 */
+function socks(room: RoomDef, it: ItemDef, pose: Pose): string {
+  const { x0, y0, z0, dx, dy, dz } = corner(room, it, pose);
+  const [W, D] = pose.face === 'y' ? [dx, dy] : [dy, dx];
+  const P = onTop(x0, y0, z0 + dz, pose.face);
+  const band = 'rgba(255,255,255,.7)';
+  const [u0, u1] = [W * 0.62, W * 0.78];
+  return (
+    box(x0, y0, z0, dx, dy, dz, it.color) +
+    poly([P(u0, 0), P(u1, 0), P(u1, D), P(u0, D)], band) +
+    (pose.face === 'y' ? rectY(y0 + dy, x0 + u0, x0 + u1, z0, z0 + dz, band) : rectX(x0 + dx, y0 + u0, y0 + u1, z0, z0 + dz, band))
+  );
+}
+
 /** 物を描く。pose の (x, y, z) は底の真ん中 */
 export function itemSvg(room: RoomDef, it: ItemDef, pose: Pose): string {
   switch (it.shape) {
@@ -137,6 +204,12 @@ export function itemSvg(room: RoomDef, it: ItemDef, pose: Pose): string {
       return mug(room, it, pose);
     case 'cushion':
       return cushion(room, it, pose);
+    case 'plant':
+      return plant(room, it, pose);
+    case 'shirt':
+      return shirt(room, it, pose);
+    case 'socks':
+      return socks(room, it, pose);
   }
 }
 

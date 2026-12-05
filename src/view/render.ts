@@ -1,5 +1,5 @@
 import { CONFIG } from '../config';
-import { itemOf, spotOf, spotsOf, toyCell } from '../data/room';
+import { itemOf, sillRange, spotOf, spotsOf, toyCell } from '../data/room';
 import { project } from '../iso/project';
 import type { P3 } from '../state/cat';
 import { BOOK_INSET, boxAt, CAT_BODY, extentOf, floorPose, innerRange, insertBook, rowSlots, trashExtent, type Box } from '../state/room';
@@ -42,6 +42,7 @@ const C = {
   toyBack: '#b9634f',
   sofa: '#7d8fb3',
   sofaBack: '#6a7ba0',
+  wicker: '#c9a46a',
   rug: '#c7d6c1',
   rugEdge: '#a9bfa2',
   bin: '#8a939d',
@@ -78,7 +79,6 @@ function staticRoom(room: RoomDef): string {
   s += rectY(0, wn.x0 + 0.15, wn.x1 - 0.15, wn.z0 + 0.15, wn.z1 - 0.15, '#bfe0ee');
   const mid = (wn.x0 + wn.x1) / 2;
   s += rectY(0, mid - 0.05, mid + 0.05, wn.z0 + 0.15, wn.z1 - 0.15, '#ffffff');
-  s += box(wn.x0 - 0.1, 0, wn.z0 - 0.15, wn.x1 - wn.x0 + 0.2, 0.45, 0.15, C.base);
   // ラグ
   const r = room.rug;
   s += poly([[r.x0, r.y0, 0.01], [r.x1, r.y0, 0.01], [r.x1, r.y1, 0.01], [r.x0, r.y1, 0.01]], C.rugEdge);
@@ -153,6 +153,20 @@ function freeMark(room: RoomDef, sp: Spot, hot: boolean): string {
     );
   }
   if (sp.kind === 'mug') return flatCircle(sp.x, sp.y, sp.z + 0.01, room.shapes.mug.w / 2, 'none', cls);
+  if (sp.kind === 'plant') return flatCircle(sp.x, sp.y, sp.z + 0.01, (room.shapes.plant.w / 2) * 0.8, 'none', cls);
+  if (sp.kind === 'cloth') {
+    const [u, v] = [room.shapes.shirt.w / 2, room.shapes.shirt.d / 2];
+    return poly(
+      [
+        [sp.x - u, sp.y - v, sp.z + 0.01],
+        [sp.x + u, sp.y - v, sp.z + 0.01],
+        [sp.x + u, sp.y + v, sp.z + 0.01],
+        [sp.x - u, sp.y + v, sp.z + 0.01],
+      ],
+      'none',
+      cls,
+    );
+  }
   const c = room.shapes.cushion;
   return rectX(sp.x + c.d / 2, sp.y - c.w / 2, sp.y + c.w / 2, sp.z + 0.02, sp.z + c.h, 'none', cls);
 }
@@ -219,6 +233,44 @@ function sofa(room: RoomDef, s: RoomState, ui: SceneUi): string {
   }
   for (const sp of seats) out += spotContent(room, s, ui, sp);
   out += box(f.back, f.y1 - f.arm, 0, f.depth - f.back, f.arm, f.armH, C.sofa);
+  return out;
+}
+
+/** 窓の下の板（窓辺）と、その上の植木鉢 */
+function windowsill(room: RoomDef, s: RoomState, ui: SceneUi): string {
+  const ws = room.windowsill;
+  const w = sillRange(room);
+  let out = box(w.x0, 0, w.z - ws.board, w.x1 - w.x0, ws.depth, ws.board, C.base);
+  for (const sp of spotsOf(room)
+    .filter((x) => x.kind === 'plant')
+    .sort((a, b) => a.x - b.x))
+    out += spotContent(room, s, ui, sp);
+  return out;
+}
+
+/**
+ * 洗濯かご。底 → 奥と左の壁 → 中の服（左から）→ 右と前の網（縁と細い棒）。
+ * 前と右を網にして、中の服が見えるようにする
+ */
+function basket(room: RoomDef, s: RoomState, ui: SceneUi): string {
+  const { x0, x1, depth: d, height: h, wall: t } = room.basket;
+  const bar = 0.045;
+  let out = box(x0, 0, 0, x1 - x0, d, t, C.wicker);
+  out += box(x0, 0, 0, x1 - x0, t, h, C.wicker);
+  out += box(x0, 0, 0, t, d, h, C.wicker);
+  for (const sp of spotsOf(room)
+    .filter((x) => x.kind === 'cloth')
+    .sort((a, b) => a.x - b.x))
+    out += spotContent(room, s, ui, sp);
+  // 右の網（奥から手前へ）
+  for (let y = t + 0.2; y < d - t - 0.05; y += 0.24) out += box(x1 - t, y, t, t, bar, h - t, C.wicker);
+  out += box(x1 - t, 0, h * 0.5 - 0.02, t, d, 0.04, C.wicker);
+  out += box(x1 - t, 0, h - 0.05, t, d, 0.05, C.wicker);
+  // 前の網（左から右へ）
+  for (let x = x0 + 0.2; x < x1 - t - 0.05; x += 0.26) out += box(x, d - t, t, bar, t, h - t, C.wicker);
+  out += box(x1 - t, d - t, 0, t, t, h, C.wicker);
+  out += box(x0, d - t, h * 0.5 - 0.02, x1 - x0, t, 0.04, C.wicker);
+  out += box(x0, d - t, h - 0.05, x1 - x0, t, 0.05, C.wicker);
   return out;
 }
 
@@ -375,10 +427,16 @@ function scene(room: RoomDef, s: RoomState, ui: SceneUi): Drawable[] {
   const t = room.toyShelf;
   const m = room.mugShelf;
   const f = room.sofa;
+  const ws = room.windowsill;
+  const sill = sillRange(room);
+  const plantTop = Math.max(sill.z, ...spotsOf(room).filter((sp) => sp.kind === 'plant').map((sp) => sp.z1));
+  const k = room.basket;
   const bin = room.bin;
   const binHot = ui.drag?.target.kind === 'bin' && ui.drag.target.ok;
   const c = ui.cat;
   const ds: Drawable[] = [
+    { box: { x0: sill.x0, y0: 0, z0: sill.z - ws.board, x1: sill.x1, y1: ws.depth, z1: plantTop }, layer: 0, svg: windowsill(room, s, ui) },
+    { box: { x0: k.x0, y0: 0, z0: 0, x1: k.x1, y1: k.depth, z1: k.height }, layer: 0, svg: basket(room, s, ui) },
     { box: { x0: 0, y0: b.y0, z0: 0, x1: b.depth, y1: b.y1, z1: b.height }, layer: 0, svg: bookshelf(room, s, ui) },
     { box: { x0: t.x0, y0: 0, z0: 0, x1: t.x1, y1: t.depth, z1: t.height }, layer: 0, svg: toyShelf(room, s, ui) },
     { box: { x0: m.x0, y0: 0, z0: m.z - 0.15, x1: m.x1, y1: m.depth, z1: m.z + m.board * 2 + m.gap + 0.15 }, layer: 0, svg: mugShelf(room, s, ui) },
@@ -446,6 +504,8 @@ function sparkles(room: RoomDef, ui: SceneUi): string {
     [(t.x0 + t.x1) / 2, t.depth, t.height * 0.7],
     [(m.x0 + m.x1) / 2, m.depth, m.z + m.gap],
     [f.depth, (f.y0 + f.y1) / 2, f.backH],
+    [(room.window.x0 + room.window.x1) / 2, room.windowsill.depth, room.window.z0 + 0.5],
+    [(room.basket.x0 + room.basket.x1) / 2, room.basket.depth, room.basket.height + 0.2],
   ];
   const k = Math.sin(Math.PI * u);
   return spots

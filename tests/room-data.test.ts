@@ -25,6 +25,18 @@ describe('data/room.json', () => {
     expect(count(ROOM, 'cushion')).toBe(3);
   });
 
+  it('M3 で足した物：窓辺3か所・植木鉢3個、洗濯かご4か所・服4個（Tシャツ2枚・くつした2足）。最初に植木鉢1個・服2個を散らかす', () => {
+    const spots = spotsOf(ROOM);
+    expect(spots.filter((s) => s.kind === 'plant')).toHaveLength(3);
+    expect(count(ROOM, 'plant')).toBe(3);
+    expect(spots.filter((s) => s.kind === 'cloth')).toHaveLength(4);
+    expect(count(ROOM, 'cloth')).toBe(4);
+    expect(ROOM.items.filter((it) => it.shape === 'shirt')).toHaveLength(2);
+    expect(ROOM.items.filter((it) => it.shape === 'socks')).toHaveLength(2);
+    expect(ROOM.start.plant).toBe(1);
+    expect(ROOM.start.cloth).toBe(2);
+  });
+
   it('本はどの段にも入る高さで、本棚全体に入りきる', () => {
     for (const lv of ROOM.bookshelf.levels) expect(ROOM.shapes.book.h).toBeLessThanOrEqual(lv.h);
     expect(levelCapacity(ROOM) * ROOM.bookshelf.levels.length).toBeGreaterThanOrEqual(22);
@@ -66,5 +78,33 @@ describe('data/room.json', () => {
     const errors = checkRoom(r);
     expect(errors.some((e) => e.includes('本棚とソファが重なっている'))).toBe(true);
     expect(errors.some((e) => e.includes('右の壁'))).toBe(true);
+  });
+
+  it('窓辺がおもちゃ棚にかかる・洗濯かごがおもちゃ棚やゴミ箱と重なる・かごに乗った猫がマグの棚にぶつかるときは知らせる', () => {
+    let r = clone();
+    r.windowsill = { ...r.windowsill, over: 0.5 };
+    expect(checkRoom(r).some((e) => e.includes('右の壁'))).toBe(true);
+    r = clone();
+    r.basket = { ...r.basket, x0: 4.0 };
+    expect(checkRoom(r).some((e) => e.includes('おもちゃ棚と洗濯かごが重なっている'))).toBe(true);
+    r = clone();
+    r.basket = { ...r.basket, depth: 8.2 };
+    expect(checkRoom(r).some((e) => e.includes('洗濯かごとゴミ箱が重なっている'))).toBe(true);
+    r = clone();
+    r.basket = { ...r.basket, height: 1.2 };
+    expect(checkRoom(r).some((e) => e.includes('マグの棚にぶつかる'))).toBe(true);
+  });
+
+  it('植木鉢・服が置き場に入りきらないときや、大きすぎるときは知らせる', () => {
+    const r = clone();
+    r.items.push({ id: 'plantx', shape: 'plant', color: '#336699' });
+    for (let i = 0; i < 2; i++) r.items.push({ id: `clothx${i}`, shape: 'socks', color: '#336699' });
+    r.shapes.shirt = { ...r.shapes.shirt, w: 0.9 };
+    r.shapes.plant = { ...r.shapes.plant, d: 0.9 };
+    const errors = checkRoom(r);
+    expect(errors.some((e) => e.includes('植木鉢が窓辺に入りきらない'))).toBe(true);
+    expect(errors.some((e) => e.includes('服が洗濯かごに入りきらない'))).toBe(true);
+    expect(errors.some((e) => e.includes('服（shirt）が洗濯かごに入らない'))).toBe(true);
+    expect(errors.some((e) => e.includes('植木鉢（plant）が窓辺に入らない'))).toBe(true);
   });
 });
