@@ -22,3 +22,8 @@ export function shuffle<T>(rng: () => number, items: readonly T[]): T[] {
   }
   return a;
 }
+
+/** URL にシードがないときに使う、ランダムなシード */
+export function randomSeed(): number {
+  return Math.floor(Math.random() * 1_000_000);
+}

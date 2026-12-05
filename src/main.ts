@@ -1,156 +1,173 @@
 import './style.css';
 import { CONFIG } from './config';
-import { BOOKS } from './data/books';
-import { evaluate, type Evaluation } from './eval/score';
-import { installPointer, type DropTarget } from './input/pointer';
-import { generateStage, randomSeed } from './stage/generate';
-import { canPlace, initialPlacement, isAllPlaced, locate, moveToCart, moveToShelf } from './state/bookcase';
-import type { Placement, Stage } from './types';
-import { chooseMode, computeScale, type Scale } from './view/layout';
-import { renderBookcase, renderCart, renderInfo, renderResult, shelfName, type ViewState } from './view/render';
+import { ROOM } from './data/room';
+import { installPointer } from './input/pointer';
+import { createRng, randomSeed } from './lib/rng';
+import { catPose, catTick, type CatConfig, type CatState } from './state/cat';
+import { bookOf, canPlace, initialState, insertBook, isClean, locate, placeOnFloor, slotsOf, throwAway } from './state/room';
+import type { RoomState } from './types';
+import { roomViewBox } from './view/layout';
+import { renderScene, type Anim } from './view/render';
+import { targetAt, type Target } from './view/targets';
 
-const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const bookcaseEl = $('bookcase');
-const cartEl = $('cart');
-const infoEl = $('info');
-const doneBtn = $<HTMLButtonElement>('done');
-const ov = $('ov');
-const panel = $('panel');
-const toastEl = $('toast');
-const seedEl = $('seed');
+const $ = <T extends Element>(sel: string) => document.querySelector(sel) as T;
+const svg = $<SVGSVGElement>('#room');
+const infoEl = $<HTMLElement>('#info');
+const toastEl = $<HTMLElement>('#toast');
 
-let stage: Stage;
-let placement: Placement;
-let scale: Scale = { mode: 'stack', h: 1, v: 1 };
-let selectedId: string | null = null;
-let freshId: string | null = null;
-let result: Evaluation | null = null;
+// URL：?seed=数字 で同じ散らかり方、?wait=秒 で猫が来るまでの時間を固定（確かめる用）
+const url = new URL(window.location.href);
+const seedParam = Number(url.searchParams.get('seed'));
+const seed = Number.isInteger(seedParam) && seedParam > 0 ? seedParam : randomSeed();
+url.searchParams.set('seed', String(seed));
+window.history.replaceState(null, '', url);
+const waitParam = Number(url.searchParams.get('wait'));
+const catCfg: CatConfig = { ...CONFIG.cat, waitSec: waitParam > 0 ? [waitParam, waitParam] : CONFIG.cat.waitSec };
+$<HTMLElement>('#seed').textContent = String(seed);
 
-const view = (): ViewState => ({ stage, placement, scale, selectedId, freshId, result });
+let state: RoomState = initialState(ROOM, seed);
+let cat: CatState = { mode: 'rest' };
+const catRng = createRng(seed ^ 0x5bd1e995);
+const anims = new Map<string, Anim>();
+const doneSteps = new Set<string>();
+let drag: { id: string; X: number; Y: number; target: Target } | null = null;
+let selected: string | null = null;
+let cleanAt: number | null = null;
+let dirty = true;
 
-function relayout(): void {
-  const viewport = { width: window.innerWidth, height: window.innerHeight };
-  // 並べ方を先に決めて、ページの幅を切り替えてから、使える横幅を測る
-  const side = chooseMode(viewport) === 'side';
-  document.body.classList.toggle('side', side);
-  bookcaseEl.style.gap = side ? `${CONFIG.layout.sideGapPx}px` : '';
-  const avail = bookcaseEl.parentElement?.clientWidth ?? window.innerWidth;
-  // 本棚の枠（左右の木枠ぶん）を引く
-  scale = computeScale(stage, avail - 28, viewport);
-}
-
-function render(): void {
-  const vs = view();
-  renderBookcase(bookcaseEl, vs);
-  renderCart(cartEl, vs);
-  renderInfo(infoEl, vs, null);
-  doneBtn.disabled = !isAllPlaced(placement);
-  freshId = null;
-}
+const vb = roomViewBox(ROOM);
+svg.setAttribute('viewBox', `${vb.x.toFixed(1)} ${vb.y.toFixed(1)} ${vb.w.toFixed(1)} ${vb.h.toFixed(1)}`);
 
 function toast(text: string): void {
   toastEl.textContent = text;
   toastEl.classList.add('on');
-  clearTimeout(Number(toastEl.dataset.t));
+  window.clearTimeout(Number(toastEl.dataset.t));
   toastEl.dataset.t = String(window.setTimeout(() => toastEl.classList.remove('on'), CONFIG.feel.toastMs));
 }
 
-function shake(shelf: number): void {
-  const row = bookcaseEl.querySelector<HTMLElement>(`.row[data-shelf="${shelf}"]`);
-  if (!row) return;
-  row.classList.remove('no');
-  void row.offsetWidth;
-  row.classList.add('no');
+function catName(id: string): string {
+  return ROOM.categories.find((c) => c.id === id)?.name ?? id;
 }
 
-function start(seed: number): void {
-  stage = generateStage(BOOKS, seed);
-  placement = initialPlacement(stage);
-  selectedId = null;
-  result = null;
-  ov.hidden = true;
-  seedEl.textContent = String(seed);
-  const url = new URL(window.location.href);
-  url.searchParams.set('seed', String(seed));
-  window.history.replaceState(null, '', url);
-  relayout();
-  render();
+/** 選んでいる・つまんでいる物の説明（画面の下） */
+function renderInfo(): void {
+  const id = drag?.id ?? selected;
+  let text = '物をつまんで、あるべき場所へ。紙くずはゴミ箱へ';
+  if (id && state.trash[id]) text = '紙くず：ゴミ箱へ';
+  else if (id) {
+    const b = bookOf(ROOM, id);
+    if (b) text = `${catName(b.category)}：同じマークの札の段へ`;
+  }
+  if (infoEl.textContent !== text) infoEl.textContent = text;
 }
 
-function commit(next: Placement, moved: string): void {
-  placement = next;
-  selectedId = null;
-  freshId = moved;
-  result = null;
-  render();
+function setState(next: RoomState): void {
+  const was = isClean(state);
+  state = next;
+  if (!was && isClean(state)) {
+    cleanAt = performance.now();
+    toast('きれいになった');
+  }
+  dirty = true;
 }
 
-function drop(id: string, t: DropTarget): void {
-  if (t.kind === 'cart') {
-    commit(moveToCart(placement, id, t.index), id);
+function settle(id: string): void {
+  anims.set(id, { kind: 'settle', start: performance.now(), dur: CONFIG.feel.settleMs });
+}
+
+function floorTurn(id: string): boolean {
+  const l = locate(state, id);
+  return l.at === 'floor' ? l.pos.turn : false;
+}
+
+function drop(id: string, t: Target): void {
+  selected = null;
+  if (t.kind === 'level') {
+    if (t.ok) {
+      setState(insertBook(state, id, t.level, t.index));
+      settle(id);
+      return;
+    }
+    // 入らない段で離したら、その段の前の床に落ちる
+    const c = canPlace(ROOM, state, id, t.level);
+    const lv = ROOM.shelf.levels[t.level];
+    if (!c.ok && lv) {
+      if (c.reason === 'category' || c.reason === 'tooTall') toast(`ここは${catName(lv.category)}の段`);
+      else if (c.reason === 'full') toast('この段はいっぱい');
+    }
+    setState(placeOnFloor(ROOM, state, id, t.below.x, t.below.y, floorTurn(id)));
+    settle(id);
     return;
   }
-  const c = canPlace(stage, placement, id, t.shelf);
-  if (!c.ok) {
-    shake(t.shelf);
-    const b = stage.books[id];
-    toast(
-      c.reason === 'tooTall'
-        ? `『${b?.title}』は背が高くて、${shelfName(t.shelf)}には入らない`
-        : `${shelfName(t.shelf)}は幅があと${c.shortMm}mm足りない`,
-    );
-    selectedId = null;
-    window.setTimeout(render, CONFIG.feel.shakeMs);
+  if (t.kind === 'bin') {
+    if (t.ok) setState(throwAway(state, id));
     return;
   }
-  commit(moveToShelf(stage, placement, id, t.shelf, t.index), id);
+  setState(placeOnFloor(ROOM, state, id, t.x, t.y, floorTurn(id)));
+  settle(id);
 }
 
-installPointer({
-  enabled: () => ov.hidden,
-  selectedId: () => selectedId,
-  isInCart: (id) => locate(placement, id)?.where === 'cart',
+installPointer(svg, {
+  enabled: () => true,
+  selected: () => selected,
   select: (id) => {
-    selectedId = id;
-    render();
+    selected = id;
+    dirty = true;
+  },
+  targetAt: (id, X, Y, snap) => targetAt(ROOM, state, id, X, Y, snap),
+  dragMove: (id, X, Y, target) => {
+    drag = { id, X, Y, target };
+    dirty = true;
+  },
+  dragEnd: () => {
+    drag = null;
+    dirty = true;
   },
   drop,
-  check: (id, shelf) => canPlace(stage, placement, id, shelf),
-  dragInfo: (id, hint) => {
-    renderInfo(infoEl, { ...view(), selectedId: id }, hint);
-  },
 });
 
-doneBtn.addEventListener('click', () => {
-  if (!isAllPlaced(placement)) return;
-  result = evaluate(stage, placement);
-  selectedId = null;
-  render();
-  renderResult(panel, result);
-  ov.hidden = false;
-  panel.querySelector<HTMLButtonElement>('[data-act="close"]')?.focus();
-});
+/** 猫の計画のうち、時間が来た分の本を落とす */
+function runCatSteps(now: number): void {
+  if (cat.mode !== 'mess') return;
+  const plan = cat.plan;
+  for (const st of plan.steps) {
+    const key = `${plan.start}:${st.id}`;
+    if (st.at > now || doneSteps.has(key)) continue;
+    doneSteps.add(key);
+    const l = locate(state, st.id);
+    // もうその段に無い本や、つまんでいる本は落とさない
+    if (l.at !== 'shelf' || l.level !== st.level || drag?.id === st.id) continue;
+    const lv = ROOM.shelf.levels[st.level];
+    const b = bookOf(ROOM, st.id);
+    const slot = slotsOf(ROOM, state.levels[st.level] ?? []).find((sl) => sl.id === st.id);
+    if (!lv || !b || !slot) continue;
+    const from = [ROOM.shelf.depth - 0.06 - b.depth, slot.y0, lv.z] as const;
+    if (selected === st.id) selected = null;
+    setState(placeOnFloor(ROOM, state, st.id, st.to.x, st.to.y, st.to.turn));
+    anims.set(st.id, { kind: 'fall', from, start: now, dur: CONFIG.feel.fallMs });
+  }
+}
 
-panel.addEventListener('click', (e) => {
-  const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
-  if (act === 'close') ov.hidden = true;
-  if (act === 'new') start(randomSeed());
-});
+function frame(now: number): void {
+  const r = catTick(ROOM, state, cat, now, catRng, catCfg, drag?.id ?? null);
+  if (r.cat !== cat) dirty = true;
+  cat = r.cat;
+  runCatSteps(now);
 
-$('restart').addEventListener('click', () => start(stage.seed));
-$('new').addEventListener('click', () => start(randomSeed()));
-
-let rt = 0;
-window.addEventListener('resize', () => {
-  cancelAnimationFrame(rt);
-  rt = requestAnimationFrame(() => {
-    relayout();
-    render();
-  });
-});
-
-const fromUrl = Number(new URL(window.location.href).searchParams.get('seed'));
-start(Number.isInteger(fromUrl) && fromUrl > 0 ? fromUrl : randomSeed());
-document.documentElement.style.setProperty('--insert-ms', `${CONFIG.feel.insertAnimMs}ms`);
-document.documentElement.style.setProperty('--shake-ms', `${CONFIG.feel.shakeMs}ms`);
-document.documentElement.style.setProperty('--lift-px', `${CONFIG.feel.selectLiftPx}px`);
+  for (const [id, a] of anims) if (now > a.start + a.dur) anims.delete(id);
+  const sparkling = cleanAt !== null && now - cleanAt < 1500;
+  if (dirty || anims.size > 0 || cat.mode === 'mess' || sparkling) {
+    svg.innerHTML = renderScene(ROOM, state, {
+      now,
+      drag,
+      selected,
+      cat: catPose(ROOM, cat, now, catCfg),
+      anims,
+      cleanAt,
+    });
+    renderInfo();
+    dirty = false;
+  }
+  window.requestAnimationFrame(frame);
+}
+window.requestAnimationFrame(frame);
