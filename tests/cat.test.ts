@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
-import { ROOM, spotOf } from '../src/data/room';
+import { ROOM, sillRange, spotOf } from '../src/data/room';
 import { createRng } from '../src/lib/rng';
 import { catPose, FURNITURE_OF, planMess, type CatConfig, type Furniture } from '../src/state/cat';
-import { clampToFloor, floorRadius, locate } from '../src/state/room';
+import { CAT_BODY, clampToFloor, floorRadius, locate } from '../src/state/room';
 import type { RoomState } from '../src/types';
 import { cleanRoom } from './helpers';
 
@@ -133,5 +133,43 @@ describe('猫のいる場所', () => {
       expect(back.x).toBeCloseTo(ROOM.catRest.x, 6);
       expect(back.z).toBeCloseTo(0, 6);
     }
+  });
+});
+
+describe('猫の体', () => {
+  it('家具に乗ったとき、体が家具の横からはみ出さず、壁にもめり込まない', () => {
+    const s = cleanRoom();
+    const sill = sillRange(ROOM);
+    // 家具の長い向きの範囲（本棚とソファは y、ほかは x）
+    const span: Record<Furniture, ['x' | 'y', number, number]> = {
+      bookshelf: ['y', ROOM.bookshelf.y0, ROOM.bookshelf.y1],
+      sofa: ['y', ROOM.sofa.y0, ROOM.sofa.y1],
+      toyShelf: ['x', ROOM.toyShelf.x0, ROOM.toyShelf.x1],
+      mugShelf: ['x', ROOM.mugShelf.x0, ROOM.mugShelf.x1],
+      windowsill: ['x', sill.x0, sill.x1],
+      basket: ['x', ROOM.basket.x0, ROOM.basket.x1],
+    };
+    const seen = new Set<Furniture>();
+    for (let seed = 1; seed <= 60; seed++) {
+      const plan = planMess(ROOM, s, 0, createRng(seed), cfg)!;
+      for (const stop of plan.stops) {
+        seen.add(stop.furniture);
+        const { x, y } = stop.spot;
+        const body = { x0: x + CAT_BODY.x0, x1: x + CAT_BODY.x1, y0: y + CAT_BODY.y0, y1: y + CAT_BODY.y1 };
+        const [axis, a, b] = span[stop.furniture];
+        const [lo, hi] = axis === 'x' ? [body.x0, body.x1] : [body.y0, body.y1];
+        expect(lo).toBeGreaterThanOrEqual(a - 1e-9);
+        expect(hi).toBeLessThanOrEqual(b + 1e-9);
+        expect(body.x0).toBeGreaterThanOrEqual(-1e-9);
+        expect(body.y0).toBeGreaterThanOrEqual(-1e-9);
+      }
+    }
+    expect(seen.size).toBe(6);
+  });
+
+  it('大きさは CONFIG.cat.size に合わせて変わる', () => {
+    expect(CAT_BODY.x1 - CAT_BODY.x0).toBeCloseTo(1.6 * CONFIG.cat.size, 9);
+    expect(CAT_BODY.y1 - CAT_BODY.y0).toBeCloseTo(1.3 * CONFIG.cat.size, 9);
+    expect(CAT_BODY.h).toBeCloseTo(1.1 * CONFIG.cat.size, 9);
   });
 });

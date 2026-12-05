@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkRoom, levelCapacity, ROOM, spotsOf } from '../src/data/room';
+import { CAT_H, checkRoom, levelCapacity, ROOM, spotsOf } from '../src/data/room';
 import type { RoomDef } from '../src/types';
 
 const clone = (): RoomDef => JSON.parse(JSON.stringify(ROOM)) as RoomDef;
@@ -97,9 +97,14 @@ describe('data/room.json', () => {
     r = clone();
     r.basket = { ...r.basket, depth: 8.2 };
     expect(checkRoom(r).some((e) => e.includes('洗濯かごとゴミ箱が重なっている'))).toBe(true);
+    // かごに乗った猫の頭が、マグの棚の背板の下の端（z − 0.15）をこえるかどうか（猫の高さは CONFIG.cat.size で変わる）
+    const limit = ROOM.mugShelf.z - 0.15 - CAT_H;
     r = clone();
-    r.basket = { ...r.basket, height: 1.2 };
+    r.basket = { ...r.basket, height: limit + 0.05 };
     expect(checkRoom(r).some((e) => e.includes('マグの棚にぶつかる'))).toBe(true);
+    r = clone();
+    r.basket = { ...r.basket, height: limit - 0.05 };
+    expect(checkRoom(r).some((e) => e.includes('マグの棚にぶつかる'))).toBe(false);
   });
 
   it('植木鉢・服が置き場に入りきらないときや、大きすぎるときは知らせる', () => {

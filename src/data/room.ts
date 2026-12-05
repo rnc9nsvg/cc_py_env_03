@@ -1,4 +1,5 @@
 import raw from '../../data/room.json';
+import { CONFIG } from '../config';
 import type { ItemDef, Kind, RoomDef, ShapeDef, ShapeId, Spot } from '../types';
 
 /** 段の中で、本と本のあいだにあける、ごく小さいすき間（描いたときに背が見分けられるように） */
@@ -7,8 +8,8 @@ export const BOOK_GAP = 0.015;
 export const KINDS: readonly Kind[] = ['book', 'toy', 'mug', 'cushion', 'plant', 'cloth'];
 const SHAPES: readonly ShapeId[] = ['book', 'ball', 'block', 'car', 'mug', 'cushion', 'plant', 'shirt', 'socks'];
 
-/** 猫の高さ（絵は src/view/render.ts の catSvg） */
-export const CAT_H = 1.1;
+/** 猫の高さ（絵は src/view/render.ts の catSvg。大きさは CONFIG.cat.size） */
+export const CAT_H = 1.1 * CONFIG.cat.size;
 
 /** 種類ごとの名前（画面に出す） */
 export const KIND_NAME: Record<Kind, string> = { book: '本', toy: 'おもちゃ', mug: 'マグ', cushion: 'クッション', plant: '植木鉢', cloth: '服' };
