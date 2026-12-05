@@ -8,6 +8,7 @@ import { catPose } from './state/cat';
 import { addTrash, floorPose, initialState, insertBook, isClean, kindOf, liftOut, locate, placeOnFloor, putInSpot, storedPose, throwAway } from './state/room';
 import { isVisiting, visitNow, visitTick, type Visit, type VisitConfig } from './state/visit';
 import type { Kind, RoomState, TrashKind } from './types';
+import { clampCamera, edgePush, initialCamera, panBy, viewOf, zoomAround, type Camera } from './view/camera';
 import { roomViewBox } from './view/layout';
 import { renderScene, type Anim } from './view/render';
 import { pickAt, targetAt, type Target } from './view/targets';
@@ -17,6 +18,7 @@ const svg = $<SVGSVGElement>('#room');
 const infoEl = $<HTMLElement>('#info');
 const toastEl = $<HTMLElement>('#toast');
 const messBtn = $<HTMLButtonElement>('#mess');
+const fitBtn = $<HTMLButtonElement>('#fit');
 
 // URL：?seed=数字 で同じ散らかり方、?wait=秒 できれいになってから散らかしに来るまでの時間、?who=cat か bird で来る動物を決める（確かめる用）
 const url = new URL(window.location.href);
@@ -43,13 +45,43 @@ let birdVisits = 0;
 const visitRng = createRng(seed ^ 0x5bd1e995);
 const anims = new Map<string, Anim>();
 const doneSteps = new Set<string>();
-let drag: { id: string; X: number; Y: number; target: Target } | null = null;
+let drag: { id: string; X: number; Y: number; lift: number; target: Target } | null = null;
 let selected: string | null = null;
 let cleanAt: number | null = null;
 let dirty = true;
 
-const vb = roomViewBox(ROOM);
-svg.setAttribute('viewBox', `${vb.x.toFixed(1)} ${vb.y.toFixed(1)} ${vb.w.toFixed(1)} ${vb.h.toFixed(1)}`);
+// 部屋の拡大・移動（カメラ）。拡大・移動は viewBox を変えるだけ（部屋を描き直さない）
+const FULL = roomViewBox(ROOM);
+const MAX_ZOOM = CONFIG.view.maxZoom;
+let cam: Camera = initialCamera(FULL);
+let aspect = FULL.w / FULL.h;
+/** 「全体」ボタンで、部屋全体に戻っている途中 */
+let camAnim: { from: Camera; to: Camera; start: number; dur: number } | null = null;
+
+function applyView(): void {
+  const v = viewOf(FULL, aspect, cam);
+  svg.setAttribute('viewBox', `${v.x.toFixed(2)} ${v.y.toFixed(2)} ${v.w.toFixed(2)} ${v.h.toFixed(2)}`);
+  fitBtn.hidden = cam.zoom <= 1.001 && !camAnim;
+}
+
+function measure(): void {
+  const r = svg.getBoundingClientRect();
+  if (r.width > 0 && r.height > 0) aspect = r.width / r.height;
+  cam = clampCamera(FULL, aspect, cam, MAX_ZOOM);
+  applyView();
+}
+measure();
+new ResizeObserver(measure).observe(svg);
+
+/** 画面の 1px が SVG の何単位か */
+function svgPerPx(): number {
+  const r = svg.getBoundingClientRect();
+  return r.width > 0 ? viewOf(FULL, aspect, cam).w / r.width : 1;
+}
+
+fitBtn.addEventListener('click', () => {
+  camAnim = { from: cam, to: initialCamera(FULL), start: performance.now(), dur: 260 };
+});
 
 function toast(text: string): void {
   toastEl.textContent = text;
@@ -149,7 +181,7 @@ function drop(id: string, t: Target): void {
   settle(id);
 }
 
-installPointer(svg, {
+const pointer = installPointer(svg, {
   enabled: () => true,
   selected: () => selected,
   select: (id) => {
@@ -158,8 +190,8 @@ installPointer(svg, {
   },
   pickAt: (X, Y, tol) => pickAt(ROOM, state, X, Y, tol),
   targetAt: (id, X, Y, snap) => targetAt(ROOM, lifted(id), id, X, Y, snap),
-  dragMove: (id, X, Y, target) => {
-    drag = { id, X, Y, target };
+  dragMove: (id, X, Y, lift, target) => {
+    drag = { id, X, Y, lift, target };
     dirty = true;
   },
   dragEnd: () => {
@@ -167,7 +199,50 @@ installPointer(svg, {
     dirty = true;
   },
   drop,
+  panBy: (dx, dy) => {
+    camAnim = null;
+    const k = svgPerPx();
+    cam = panBy(FULL, aspect, cam, -dx * k, -dy * k, MAX_ZOOM);
+    applyView();
+  },
+  zoomBy: (factor, clientX, clientY) => {
+    const m = svg.getScreenCTM();
+    if (!m) return;
+    camAnim = null;
+    const p = new DOMPoint(clientX, clientY).matrixTransform(m.inverse());
+    cam = zoomAround(FULL, aspect, cam, factor, p.x, p.y, MAX_ZOOM);
+    applyView();
+  },
 });
+
+/** 物を運んでいるとき、画面のはしに近づいたら、部屋をその向きに動かす（拡大しているときだけ動く） */
+function edgePan(dt: number): void {
+  const dc = pointer.dragClient();
+  if (!dc || cam.zoom <= 1.001) return;
+  const r = svg.getBoundingClientRect();
+  const push = edgePush(dc.x, dc.y, r, CONFIG.view.edgePx);
+  if (!push.dx && !push.dy) return;
+  const step = CONFIG.view.edgeSpeed * dt * svgPerPx();
+  const next = panBy(FULL, aspect, cam, push.dx * step, push.dy * step, MAX_ZOOM);
+  if (next.cx === cam.cx && next.cy === cam.cy) return;
+  cam = next;
+  applyView();
+  pointer.refresh();
+}
+
+/** 「全体」ボタンで、部屋全体に戻る動き */
+function stepCamAnim(now: number): void {
+  if (!camAnim) return;
+  const a = camAnim;
+  const u = Math.min(1, (now - a.start) / a.dur);
+  const e = 1 - (1 - u) * (1 - u);
+  const lerp = (p: number, q: number) => p + (q - p) * e;
+  cam = clampCamera(FULL, aspect, { zoom: lerp(a.from.zoom, a.to.zoom), cx: lerp(a.from.cx, a.to.cx), cy: lerp(a.from.cy, a.to.cy) }, MAX_ZOOM);
+  if (u >= 1) camAnim = null;
+  applyView();
+  if (drag) pointer.refresh();
+}
+
 
 /** 猫・鳥の計画のうち、時間が来た分を進める（物を落とす・ゴミを置く） */
 function runVisitSteps(now: number): void {
@@ -214,8 +289,13 @@ messBtn.addEventListener('click', () => {
 });
 
 let shown: RoomState = state;
+let lastNow = performance.now();
 
 function frame(now: number): void {
+  const dt = Math.min(0.05, Math.max(0, (now - lastNow) / 1000));
+  lastNow = now;
+  stepCamAnim(now);
+  edgePan(dt);
   applyVisit(visitTick(ROOM, state, visit, now, visitRng, visitCfg, drag?.id ?? null, `bird${birdVisits + 1}`));
   runVisitSteps(now);
 

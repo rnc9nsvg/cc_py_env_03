@@ -19,7 +19,8 @@ export type Anim =
 
 export interface SceneUi {
   now: number;
-  drag: { id: string; X: number; Y: number; target: Target } | null;
+  /** ドラッグ中の物。X, Y は指（カーソル）の位置、lift は物を浮かせて描く高さ（どれも SVG の単位） */
+  drag: { id: string; X: number; Y: number; lift: number; target: Target } | null;
   selected: string | null;
   cat: P3 & { paw: boolean };
   bird: (P3 & { right: boolean; alpha: number; peep: boolean }) | null;
@@ -516,7 +517,7 @@ function labels(ui: SceneUi): string {
 function dragSvg(room: RoomDef, s: RoomState, ui: SceneUi): string {
   const d = ui.drag;
   if (!d) return '';
-  const lift = CONFIG.feel.dragLiftPx;
+  const lift = d.lift;
   const t = s.trash[d.id];
   let inner = '';
   if (t) inner = trashSvg(t, 0, 0, 0, false);
