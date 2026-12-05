@@ -79,6 +79,7 @@ h1 span,
 .ghost,
 .spark,
 .chui,
+.bird,
 .dragging {
   pointer-events: none;
 }
@@ -86,7 +87,10 @@ h1 span,
   cursor: grab;
 }
 .item.sel polygon,
-.item.sel circle {
+.item.sel circle,
+.item.sel ellipse,
+.item.sel rect,
+.item.sel path {
   stroke: var(--hot);
   stroke-width: 2.2;
 }

@@ -87,3 +87,26 @@ export function floorShadow(x: number, y: number, r: number): string {
   const [X, Y] = xy(x, y, 0);
   return `<ellipse cx="${X}" cy="${Y}" rx="${r1(r * S * 1.2)}" ry="${r1(r * S * 0.62)}" fill="rgba(60,40,20,.16)"/>`;
 }
+
+/** 水平な面（高さ z）の上の円。斜めから見るので楕円になる */
+export function flatCircle(x: number, y: number, z: number, r: number, fill: string, extra = ''): string {
+  const S = CONFIG.view.unitPx;
+  const [X, Y] = xy(x, y, z);
+  return `<ellipse cx="${X}" cy="${Y}" rx="${r1(r * S * 1.2247)}" ry="${r1(r * S * 0.7071)}" fill="${fill}"${extra ? ` ${extra}` : ''}/>`;
+}
+
+/** 立てた円柱（マグ・ゴミ箱など）。top は上の面の色 */
+export function cylinder(x: number, y: number, z: number, r: number, h: number, color: string, top: string, extra = ''): string {
+  const S = CONFIG.view.unitPx;
+  const [X, Y] = xy(x, y, z);
+  const rx = r1(r * S * 1.2247);
+  const ry = r1(r * S * 0.7071);
+  const H = r1(h * S);
+  const side = shade(color, -0.12);
+  const e = extra ? ` ${extra}` : '';
+  return (
+    `<ellipse cx="${X}" cy="${Y}" rx="${rx}" ry="${ry}" fill="${side}"${e}/>` +
+    `<rect x="${r1(X - rx)}" y="${r1(Y - H)}" width="${r1(rx * 2)}" height="${H}" fill="${side}"${e}/>` +
+    `<ellipse cx="${X}" cy="${r1(Y - H)}" rx="${rx}" ry="${ry}" fill="${top}"${e}/>`
+  );
+}

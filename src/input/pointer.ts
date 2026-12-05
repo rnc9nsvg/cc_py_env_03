@@ -6,6 +6,8 @@ export interface PointerHost {
   enabled(): boolean;
   selected(): string | null;
   select(id: string | null): void;
+  /** SVG の座標 X, Y でつかめる物（tol は SVG の単位。物からこれだけ外れていてもつかむ） */
+  pickAt(X: number, Y: number, tol: number): string | null;
   /** id の物を SVG の座標 X, Y で離したら、どこに行くか（snap は SVG の単位） */
   targetAt(id: string, X: number, Y: number, snap: number): Target;
   /** ドラッグ中（描き直す） */
@@ -44,8 +46,10 @@ export function installPointer(svg: SVGSVGElement, host: PointerHost): void {
 
   svg.addEventListener('pointerdown', (e) => {
     if (!host.enabled() || e.button > 0 || press) return;
-    const el = (e.target as Element).closest<SVGElement>('[data-id]');
-    press = { id: el?.dataset.id ?? null, pointerId: e.pointerId, sx: e.clientX, sy: e.clientY, moving: false };
+    // 絵の重なりではなく、物の位置から計算してつかむ（棚の本のように、見えている部分が細い物もつかめるように）
+    const p = toSvg(svg, e.clientX, e.clientY);
+    const id = host.pickAt(p.X, p.Y, F.pickPx * p.scale);
+    press = { id, pointerId: e.pointerId, sx: e.clientX, sy: e.clientY, moving: false };
     svg.setPointerCapture(e.pointerId);
     e.preventDefault();
   });
@@ -88,8 +92,8 @@ export function installPointer(svg: SVGSVGElement, host: PointerHost): void {
       return;
     }
     const t = where(e, sel).target;
-    // 入る段・ゴミ箱をタップしたら、そこに置く（段の中の本をタップしても、差し込みになる）
-    if ((t.kind === 'level' || t.kind === 'bin') && t.ok) {
+    // 入る段・置き場・ゴミ箱をタップしたら、そこに置く（段の中の本をタップしても、差し込みになる）
+    if ((t.kind === 'level' || t.kind === 'spot' || t.kind === 'bin') && t.ok) {
       host.drop(sel, t);
       return;
     }

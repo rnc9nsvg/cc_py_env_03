@@ -28,3 +28,8 @@ export function yOnPlaneX(X: number, x: number): number {
 export function pxToUnits(px: number): number {
   return px / S;
 }
+
+/** SVG の座標 → y が一定の壁と平行な面（おもちゃ棚の前の面など）の上の x */
+export function xOnPlaneY(X: number, y: number): number {
+  return y + X / (S * COS30);
+}

@@ -3,36 +3,36 @@
  * x は右の壁ぞい（奥から右手前へ）、y は左の壁ぞい（奥から左手前へ）、z は高さ。
  */
 
-export interface Category {
-  id: string;
-  /** 画面に出す名前（小説・図鑑など） */
-  name: string;
-  /** 本の背と段の札につけるマーク */
-  mark: 'dot' | 'leaf';
+/** しまう場所の種類 */
+export type Kind = 'book' | 'toy' | 'mug' | 'cushion';
+
+export type ShapeId = 'book' | 'ball' | 'block' | 'car' | 'mug' | 'cushion';
+
+export interface ShapeDef {
+  kind: Kind;
+  /** 横幅（しまったときに並ぶ向きの幅。本なら厚み） */
+  w: number;
+  /** 奥行き */
+  d: number;
+  /** 高さ（しまったとき） */
+  h: number;
 }
 
-export interface BookDef {
+export interface ItemDef {
   id: string;
-  category: string;
-  /** 厚み（段の中で横に占める幅） */
-  t: number;
-  /** 背の高さ */
-  h: number;
-  /** 奥行き */
-  depth: number;
+  shape: ShapeId;
   color: string;
 }
 
 export interface Level {
-  category: string;
   /** 段の床（棚板の上の面）の高さ */
   z: number;
   /** 入る高さ */
   h: number;
 }
 
-export interface ShelfDef {
-  /** 左の壁ぞいに y0〜y1 の範囲に置く */
+/** 左の壁ぞいの本棚。本を詰めて並べる */
+export interface BookshelfDef {
   y0: number;
   y1: number;
   depth: number;
@@ -45,6 +45,48 @@ export interface ShelfDef {
   levels: Level[];
 }
 
+/** 右の壁ぞいのおもちゃ棚。マスに1個ずつ */
+export interface ToyShelfDef {
+  x0: number;
+  x1: number;
+  depth: number;
+  height: number;
+  side: number;
+  board: number;
+  /** 背板の厚み */
+  back: number;
+  cols: number;
+  rows: number;
+}
+
+/** 右の壁にかけたマグの棚（2枚の板）。下の板にマグを置く */
+export interface MugShelfDef {
+  x0: number;
+  x1: number;
+  depth: number;
+  /** 下の板の高さ */
+  z: number;
+  board: number;
+  /** 下の板と上の板のあいだ */
+  gap: number;
+  spots: number;
+}
+
+/** 左の壁ぞいのソファ。席にクッションを1個ずつ */
+export interface SofaDef {
+  y0: number;
+  y1: number;
+  depth: number;
+  seatZ: number;
+  /** 背もたれの厚み */
+  back: number;
+  backH: number;
+  /** ひじかけの幅 */
+  arm: number;
+  armH: number;
+  seats: number;
+}
+
 export interface BinDef {
   x: number;
   y: number;
@@ -54,40 +96,86 @@ export interface BinDef {
 
 export interface RoomDef {
   size: { w: number; d: number; h: number };
-  categories: Category[];
-  shelf: ShelfDef;
+  shapes: Record<ShapeId, ShapeDef>;
+  bookshelf: BookshelfDef;
+  toyShelf: ToyShelfDef;
+  mugShelf: MugShelfDef;
+  sofa: SofaDef;
   bin: BinDef;
   rug: { x0: number; y0: number; x1: number; y1: number };
   window: { x0: number; x1: number; z0: number; z1: number };
   catRest: { x: number; y: number };
   /** 部屋を開いたときに床に散らかっている数 */
-  start: { floorBooks: number; trash: number };
-  books: BookDef[];
+  start: Record<Kind | 'trash', number>;
+  items: ItemDef[];
+}
+
+/**
+ * 決まった置き場（おもちゃ棚のマス・マグの棚・ソファの席）。room.json から計算して作る。
+ * 物は (x, y, z) を底の真ん中にして置く。
+ */
+export interface Spot {
+  id: string;
+  kind: Exclude<Kind, 'book'>;
+  /** 前の向き。'y' は右の壁ぞいの家具（前が +y）、'x' は左の壁ぞい（前が +x） */
+  face: 'x' | 'y';
+  x: number;
+  y: number;
+  z: number;
+  /** 置く判定に使う、物の真ん中を通る面（x = plane か y = plane）の上の四角（u は面にそった向き） */
+  plane: number;
+  u0: number;
+  u1: number;
+  z0: number;
+  z1: number;
 }
 
 /** 床に置いてある物の位置（中心） */
 export interface FloorPos {
   x: number;
   y: number;
-  /** 寝かせた本の向き（true なら長い辺が y 方向） */
+  /** 向き（true なら長い辺が y 方向） */
   turn: boolean;
 }
 
+export type TrashKind = 'paper' | 'twig' | 'leaf';
+
 export interface TrashDef {
   id: string;
+  kind: TrashKind;
+  /** 中心から端までのだいたいの長さ */
   r: number;
+  /** 色のちがい（0〜1） */
+  tint: number;
 }
 
 export interface RoomState {
-  /** 段ごとの本の id。0番目が左端 */
+  /** 本棚の段ごとの本の id。0番目が左端 */
   levels: string[][];
-  /** 床にある物（本と紙くず） */
+  /** 決まった置き場の id → 置いてある物の id */
+  spots: Record<string, string>;
+  /** 床にある物（しまう物とゴミ） */
   floor: Record<string, FloorPos>;
-  /** まだ捨てていない紙くず */
+  /** まだ捨てていないゴミ */
   trash: Record<string, TrashDef>;
 }
 
 export type Loc =
   | { at: 'shelf'; level: number; index: number }
+  | { at: 'spot'; spot: string }
   | { at: 'floor'; pos: FloorPos }
   | { at: 'gone' };
+
+/** しまう先 */
+export type Dest = { at: 'shelf'; level: number } | { at: 'spot'; spot: string };
+
+/** 物を描く・つかむときの置き方。(x, y, z) は底の真ん中 */
+export interface Pose {
+  x: number;
+  y: number;
+  z: number;
+  /** 'y' なら横幅が x 方向、'x' なら横幅が y 方向 */
+  face: 'x' | 'y';
+  /** 寝かせている（床の上の本・クッション） */
+  lying: boolean;
+}

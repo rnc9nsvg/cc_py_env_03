@@ -1,16 +1,19 @@
 import { CONFIG } from '../config';
-import { bookOf, innerRange, insertBook, slotsOf, type Slot } from '../state/room';
+import { itemOf, spotOf, spotsOf, toyCell } from '../data/room';
+import { project } from '../iso/project';
 import type { P3 } from '../state/cat';
-import type { BookDef, Category, FloorPos, RoomDef, RoomState } from '../types';
+import { BOOK_INSET, boxAt, CAT_BODY, extentOf, floorPose, innerRange, insertBook, rowSlots, trashExtent, type Box } from '../state/room';
+import type { Pose, RoomDef, RoomState, Spot } from '../types';
 import { FLOOR_THICK } from './layout';
-import { ball, box, floorShadow, ghostBox, poly, rectX, rectY, shade, xy } from './iso-svg';
+import { ball, box, flatCircle, floorShadow, poly, rectX, rectY, shade, xy } from './iso-svg';
+import { ghostItem, itemSvg, trashSvg } from './items';
 import type { Target } from './targets';
 
 /** 部屋を SVG の文字列にする。状態は変えない */
 
 export type Anim =
-  /** 棚から床に落ちている途中。from は落ちる前の、立てた本の箱の角 */
-  | { kind: 'fall'; from: readonly [number, number, number]; start: number; dur: number }
+  /** 棚や鳥から床に落ちている途中。from は落ちる前の置き方 */
+  | { kind: 'fall'; from: Pose; start: number; dur: number }
   /** しまった・置いた直後に、少し上から吸い付くように下りる */
   | { kind: 'settle'; start: number; dur: number };
 
@@ -19,6 +22,7 @@ export interface SceneUi {
   drag: { id: string; X: number; Y: number; target: Target } | null;
   selected: string | null;
   cat: P3 & { paw: boolean };
+  bird: (P3 & { right: boolean; alpha: number; peep: boolean }) | null;
   anims: ReadonlyMap<string, Anim>;
   /** 部屋がきれいになった時刻（きらっと光らせる） */
   cleanAt: number | null;
@@ -34,46 +38,18 @@ const C = {
   edge2: '#a3865f',
   wood: '#8a6a4f',
   woodBack: '#6e523b',
+  toy: '#d9826f',
+  toyBack: '#b9634f',
+  sofa: '#7d8fb3',
+  sofaBack: '#6a7ba0',
   rug: '#c7d6c1',
   rugEdge: '#a9bfa2',
-  paper: '#f6f3ec',
   bin: '#8a939d',
   cat: '#f0a95c',
   catDark: '#e39b4c',
+  bird: '#5b9bd5',
   ink: '#3d342c',
-  tag: '#fff8e6',
 };
-
-const BOOK_INSET = 0.06;
-
-function catOf(room: RoomDef, id: string): Category | undefined {
-  return room.categories.find((c) => c.id === id);
-}
-
-/** マーク（点・葉っぱ）を、SVG の座標 X, Y を中心に描く */
-function mark(kind: Category['mark'], X: number, Y: number, size: number, color: string): string {
-  if (kind === 'dot') return `<circle cx="${X}" cy="${Y}" r="${size}" fill="${color}"/>`;
-  return `<ellipse cx="${X}" cy="${Y}" rx="${size * 1.5}" ry="${size * 0.8}" fill="${color}" transform="rotate(-35 ${X} ${Y})"/>`;
-}
-
-/** 立てた本（棚の中・ドラッグ中・落ちている途中） */
-function standingBook(room: RoomDef, b: BookDef, x: number, y: number, z: number, extra = ''): string {
-  const c = catOf(room, b.category);
-  const [mx, my] = xy(x + b.depth, y + b.t / 2, z + b.h * 0.8);
-  return box(x, y, z, b.depth, b.t, b.h, b.color, extra) + (c ? mark(c.mark, mx, my, 2.3, 'rgba(255,255,255,.85)') : '');
-}
-
-/** 寝かせた本（床の上） */
-function lyingBook(room: RoomDef, b: BookDef, p: FloorPos, z: number): string {
-  const [dx, dy] = p.turn ? [b.depth, b.h] : [b.h, b.depth];
-  const c = catOf(room, b.category);
-  const [mx, my] = xy(p.x, p.y, z + b.t);
-  return (
-    floorShadow(p.x, p.y, Math.max(dx, dy) * 0.42) +
-    box(p.x - dx / 2, p.y - dy / 2, z, dx, dy, b.t, b.color) +
-    (c ? mark(c.mark, mx, my, 3.2, 'rgba(255,255,255,.85)') : '')
-  );
-}
 
 function settleLift(a: Anim | undefined, now: number): number {
   if (!a || a.kind !== 'settle') return 0;
@@ -110,64 +86,145 @@ function staticRoom(room: RoomDef): string {
   return s;
 }
 
+/** しまってある物 1 つ */
+function storedItem(room: RoomDef, ui: SceneUi, id: string, pose: Pose, at: 'shelf' | 'spot'): string {
+  const it = itemOf(room, id);
+  if (!it) return '';
+  const lift = settleLift(ui.anims.get(id), ui.now);
+  const cls = `item${ui.selected === id ? ' sel' : ''}`;
+  return `<g class="${cls}" data-id="${id}" data-at="${at}">${itemSvg(room, it, { ...pose, z: pose.z + lift })}</g>`;
+}
+
 /** 本棚と、その中の本 */
-function shelf(room: RoomDef, s: RoomState, ui: SceneUi): string {
-  const sh = room.shelf;
+function bookshelf(room: RoomDef, s: RoomState, ui: SceneUi): string {
+  const sh = room.bookshelf;
+  const book = room.shapes.book;
   const [a, b] = innerRange(room);
   const front = sh.depth - BOOK_INSET;
   const drag = ui.drag;
   let out = '';
   out += box(0, sh.y0, 0, 0.1, sh.y1 - sh.y0, sh.height, C.woodBack);
   out += box(0, sh.y0, 0, sh.depth, sh.side, sh.height, C.wood);
-  const tags: string[] = [];
 
   sh.levels.forEach((lv, li) => {
     out += box(0, sh.y0, lv.z - sh.board, sh.depth, sh.y1 - sh.y0, sh.board, C.wood);
     // ドラッグ中の本がこの段に入るなら、差し込んだあとの並びで描く
     const hot = drag && drag.target.kind === 'level' && drag.target.level === li && drag.target.ok ? drag.target : null;
     let ids = (s.levels[li] ?? []).filter((id) => id !== drag?.id);
-    if (hot && drag) ids = insertBook({ levels: s.levels.map((_, i) => (i === li ? ids : [])), floor: {}, trash: {} }, drag.id, li, hot.index).levels[li] ?? ids;
-    const slots: Slot[] = slotsOf(room, ids);
-    // 手前（y が大きい方）が前に来るように、奥から描く
-    const free = slots.length ? (slots[slots.length - 1] as Slot).y0 - a : b - a;
-    const catBooks = room.books.filter((bk) => bk.category === lv.category);
-    const freeH = Math.max(...catBooks.map((bk) => bk.h), 0.8) * 0.92;
+    if (hot && drag) ids = insertBook({ levels: s.levels.map((_, i) => (i === li ? ids : [])), spots: {}, floor: {}, trash: {} }, drag.id, li, hot.index).levels[li] ?? ids;
+    const slots = rowSlots(room, ids);
+    // 空いているところ（右端）を点線で
+    const last = slots[slots.length - 1];
+    const free = last ? last.y0 - a : b - a;
     if (free > 0.18) {
-      const endY = slots.length ? (slots[slots.length - 1] as Slot).y0 - 0.02 : b;
-      out += rectX(front, a + 0.02, endY, lv.z + 0.02, lv.z + freeH, 'none', `class="free${hot ? ' hot' : ''}" data-level="${li}" data-cat="${lv.category}"`);
+      const endY = last ? last.y0 - 0.02 : b;
+      out += rectX(front, a + 0.02, endY, lv.z + 0.02, lv.z + book.h * 0.92, 'none', `class="free${hot ? ' hot' : ''}" data-level="${li}"`);
     }
+    // 手前（y が大きい方）が前に来るように、奥から描く
     for (const sl of [...slots].reverse()) {
-      const bk = bookOf(room, sl.id);
-      if (!bk) continue;
+      const pose: Pose = { x: front - book.d / 2, y: (sl.y0 + sl.y1) / 2, z: lv.z, face: 'x', lying: false };
+      const it = itemOf(room, sl.id);
       if (drag && sl.id === drag.id) {
-        out += ghostBox(front - bk.depth, sl.y0, lv.z, bk.depth, bk.t, bk.h, 'ghost');
+        if (it) out += ghostItem(room, it, pose);
         continue;
       }
-      const lift = settleLift(ui.anims.get(sl.id), ui.now);
-      const cls = `item${ui.selected === sl.id ? ' sel' : ''}`;
-      out += `<g class="${cls}" data-id="${sl.id}" data-at="shelf" data-level="${li}" data-cat="${bk.category}">${standingBook(room, bk, front - bk.depth, sl.y0, lv.z + lift)}</g>`;
-    }
-    // 段の札（何の種類の段か）
-    const c = catOf(room, lv.category);
-    if (c) {
-      const ceil = (sh.levels[li + 1]?.z ?? sh.height) - sh.board;
-      const ty0 = b - 0.5;
-      const ty1 = b - 0.08;
-      const tz1 = ceil - 0.02;
-      const tz0 = tz1 - 0.3;
-      const [mx, my] = xy(sh.depth + 0.01, (ty0 + ty1) / 2, (tz0 + tz1) / 2);
-      tags.push(rectX(sh.depth + 0.01, ty0, ty1, tz0, tz1, C.tag, `stroke="${shade(C.wood, -0.2)}" stroke-width="1"`) + mark(c.mark, mx, my, 3, shade(C.wood, -0.3)));
+      out += storedItem(room, ui, sl.id, pose, 'shelf');
     }
   });
   out += box(0, sh.y0, sh.height - sh.board, sh.depth, sh.y1 - sh.y0, sh.board, C.wood);
   out += box(0, sh.y1 - sh.side, 0, sh.depth, sh.side, sh.height, C.wood);
-  out += tags.join('');
+  return out;
+}
+
+/** 空いている置き場の点線（物の形に合わせる） */
+function freeMark(room: RoomDef, sp: Spot, hot: boolean): string {
+  const cls = `class="free${hot ? ' hot' : ''}" data-spot="${sp.id}"`;
+  if (sp.kind === 'toy') {
+    const k = 0.3;
+    return poly(
+      [
+        [sp.x - k, sp.y - k, sp.z + 0.01],
+        [sp.x + k, sp.y - k, sp.z + 0.01],
+        [sp.x + k, sp.y + k, sp.z + 0.01],
+        [sp.x - k, sp.y + k, sp.z + 0.01],
+      ],
+      'none',
+      cls,
+    );
+  }
+  if (sp.kind === 'mug') return flatCircle(sp.x, sp.y, sp.z + 0.01, room.shapes.mug.w / 2, 'none', cls);
+  const c = room.shapes.cushion;
+  return rectX(sp.x + c.d / 2, sp.y - c.w / 2, sp.y + c.w / 2, sp.z + 0.02, sp.z + c.h, 'none', cls);
+}
+
+/** 決まった置き場 1 か所（物・空きの点線・差し込む場所の点線） */
+function spotContent(room: RoomDef, s: RoomState, ui: SceneUi, sp: Spot): string {
+  const drag = ui.drag;
+  const held = s.spots[sp.id];
+  const pose: Pose = { x: sp.x, y: sp.y, z: sp.z, face: sp.face, lying: false };
+  const hot = !!drag && drag.target.kind === 'spot' && drag.target.spot === sp.id && drag.target.ok;
+  if (held && held !== drag?.id) return storedItem(room, ui, held, pose, 'spot');
+  const dragged = drag ? itemOf(room, drag.id) : undefined;
+  return freeMark(room, sp, hot) + (hot && dragged ? ghostItem(room, dragged, pose) : '');
+}
+
+/** おもちゃ棚。奥の板 → 列ごとに（左の板、下から段の板と中身、上の板）→ 右の板 */
+function toyShelf(room: RoomDef, s: RoomState, ui: SceneUi): string {
+  const t = room.toyShelf;
+  const cell = toyCell(room);
+  let out = box(t.x0, 0, 0, t.x1 - t.x0, t.back, t.height, C.toyBack);
+  for (let c = 0; c < t.cols; c++) {
+    const px = t.x0 + c * (cell.w + t.side);
+    out += box(px, 0, 0, t.side, t.depth, t.height, C.toy);
+    const cx = px + t.side;
+    for (let r = 0; r < t.rows; r++) {
+      out += box(cx, 0, r * (cell.h + t.board), cell.w, t.depth, t.board, C.toy);
+      const sp = spotOf(room, `toy${r * t.cols + c + 1}`);
+      if (sp) out += spotContent(room, s, ui, sp);
+    }
+    out += box(cx, 0, t.height - t.board, cell.w, t.depth, t.board, C.toy);
+  }
+  out += box(t.x1 - t.side, 0, 0, t.side, t.depth, t.height, C.toy);
+  return out;
+}
+
+/** 壁にかけたマグの棚（背板と2枚の板。横の板はつけない。マグが隠れないように） */
+function mugShelf(room: RoomDef, s: RoomState, ui: SceneUi): string {
+  const m = room.mugShelf;
+  const top = m.z + m.board + m.gap;
+  let out = box(m.x0, 0, m.z - 0.15, m.x1 - m.x0, 0.05, m.gap + m.board * 2 + 0.3, C.woodBack);
+  out += box(m.x0, 0.05, m.z, m.x1 - m.x0, m.depth - 0.05, m.board, C.wood);
+  for (const sp of spotsOf(room)
+    .filter((x) => x.kind === 'mug')
+    .sort((a, b) => a.x - b.x))
+    out += spotContent(room, s, ui, sp);
+  out += box(m.x0, 0.05, top, m.x1 - m.x0, m.depth - 0.05, m.board, C.wood);
+  return out;
+}
+
+/** ソファ。背もたれ → 奥のひじかけ → 座面 → クッション（奥から）→ 手前のひじかけ */
+function sofa(room: RoomDef, s: RoomState, ui: SceneUi): string {
+  const f = room.sofa;
+  let out = box(0, f.y0, 0, f.back, f.y1 - f.y0, f.backH, C.sofaBack);
+  out += box(f.back, f.y0, 0, f.depth - f.back, f.arm, f.armH, C.sofa);
+  out += box(f.back, f.y0 + f.arm, 0, f.depth - f.back, f.y1 - f.y0 - f.arm * 2, f.seatZ, C.sofa);
+  const seats = spotsOf(room)
+    .filter((x) => x.kind === 'cushion')
+    .sort((a, b) => a.y - b.y);
+  // 席の区切り
+  for (const sp of seats.slice(1)) {
+    const [x1, y1] = xy(f.back, sp.u0, f.seatZ);
+    const [x2, y2] = xy(f.depth, sp.u0, f.seatZ);
+    out += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${shade(C.sofa, -0.25)}" stroke-width="1.2"/>`;
+  }
+  for (const sp of seats) out += spotContent(room, s, ui, sp);
+  out += box(f.back, f.y1 - f.arm, 0, f.depth - f.back, f.arm, f.armH, C.sofa);
   return out;
 }
 
 function catSvg(p: P3 & { paw: boolean }): string {
   const { x, y, z } = p;
-  let s = z < 0.05 ? floorShadow(x, y, 0.75) : '';
+  let s = '';
   s += box(x - 0.65, y - 0.37, z, 1.3, 0.75, 0.65, C.cat);
   s += box(x + 0.45, y - 0.27, z + 0.45, 0.2, 0.2, 0.8, C.catDark);
   s += box(x - 0.95, y + 0.23, z + 0.2, 0.7, 0.7, 0.65, C.cat);
@@ -179,11 +236,22 @@ function catSvg(p: P3 & { paw: boolean }): string {
   return s;
 }
 
-/** 「ちょい」（猫が本を落とした直後）。ほかの物に隠れないように、いちばん上に描く */
-function catLabel(p: P3 & { paw: boolean }): string {
-  if (!p.paw) return '';
-  const [tx, ty] = xy(p.x, p.y, p.z + 1.8);
-  return `<text x="${tx}" y="${ty}" class="chui" text-anchor="middle">ちょい</text>`;
+/** 鳥。小さいので、画面の上の平らな絵で描く（飛ぶ向きで左右を反転） */
+function birdSvg(b: P3 & { right: boolean; alpha: number }, now: number): string {
+  const [X, Y] = xy(b.x, b.y, b.z);
+  const wy = (-6 * Math.sin(now / 45)).toFixed(1);
+  const sx = b.right ? 1 : -1;
+  return (
+    `<g class="bird" opacity="${b.alpha.toFixed(2)}" transform="translate(${X} ${Y}) scale(${sx} 1)">` +
+    `<path d="M-13 -2 L-20 -6 L-18 2 Z" fill="${shade(C.bird, -0.25)}"/>` +
+    `<ellipse cx="0" cy="0" rx="13" ry="8" fill="${C.bird}"/>` +
+    `<ellipse cx="2" cy="3" rx="8" ry="4.5" fill="#e8f1f8"/>` +
+    `<circle cx="10" cy="-6" r="6.5" fill="${C.bird}"/>` +
+    `<path d="M15.5 -7 L21 -5 L15.5 -3.5 Z" fill="#f0a040"/>` +
+    `<circle cx="12" cy="-7.5" r="1.4" fill="${C.ink}"/>` +
+    `<path d="M-4 -3 Q-2 ${wy} 6 -3 Z" fill="${shade(C.bird, -0.15)}" stroke="${shade(C.bird, -0.3)}" stroke-width="1"/>` +
+    '</g>'
+  );
 }
 
 function binSvg(room: RoomDef, hot: boolean): string {
@@ -194,7 +262,6 @@ function binSvg(room: RoomDef, hot: boolean): string {
   const ry = r * S * 0.7071;
   const H = h * S;
   return (
-    floorShadow(x, y, r * 1.1) +
     `<g class="bin${hot ? ' hot' : ''}">` +
     `<rect x="${X - rx}" y="${Y - H}" width="${rx * 2}" height="${H}" fill="${C.bin}"/>` +
     `<ellipse cx="${X}" cy="${Y}" rx="${rx}" ry="${ry}" fill="${C.bin}"/>` +
@@ -204,45 +271,151 @@ function binSvg(room: RoomDef, hot: boolean): string {
   );
 }
 
-interface FloorThing {
-  key: number;
+/** 描く物 1 つ。box は重なり順を決めるための箱、layer は箱が重なってしまったときの順（大きいほど手前） */
+export interface Drawable {
+  box: Box;
+  layer: number;
   svg: string;
 }
 
-function floorThings(room: RoomDef, s: RoomState, ui: SceneUi): FloorThing[] {
-  const things: FloorThing[] = [];
+const COS30 = Math.cos(Math.PI / 6);
+
+function screenRect(b: Box): [number, number, number, number] {
+  const S = CONFIG.view.unitPx;
+  return [(b.x0 - b.y1) * S * COS30, (b.x1 - b.y0) * S * COS30, (b.x0 + b.y0) * S * 0.5 - b.z1 * S, (b.x1 + b.y1) * S * 0.5 - b.z0 * S];
+}
+
+/** a を b より先に（奥に）描くか。x・y・z のどれかで離れていれば、小さい方・低い方が奥。離れていなければ layer で決める */
+function drawBefore(a: Drawable, b: Drawable): boolean | null {
+  const e = 1e-6;
+  const A = a.box;
+  const B = b.box;
+  if (A.x1 <= B.x0 + e) return true;
+  if (B.x1 <= A.x0 + e) return false;
+  if (A.y1 <= B.y0 + e) return true;
+  if (B.y1 <= A.y0 + e) return false;
+  if (A.z1 <= B.z0 + e) return true;
+  if (B.z1 <= A.z0 + e) return false;
+  return a.layer === b.layer ? null : a.layer < b.layer;
+}
+
+/** 奥から手前の順に並べる（画面の上で重なる物どうしだけ比べる） */
+export function sortDrawables<T extends Drawable>(ds: readonly T[]): T[] {
+  const n = ds.length;
+  const rects = ds.map((d) => screenRect(d.box));
+  const next: number[][] = ds.map(() => []);
+  const indeg = new Array<number>(n).fill(0);
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      const a = rects[i] as [number, number, number, number];
+      const b = rects[j] as [number, number, number, number];
+      if (a[1] <= b[0] || b[1] <= a[0] || a[3] <= b[2] || b[3] <= a[2]) continue;
+      const r = drawBefore(ds[i] as T, ds[j] as T);
+      if (r === null) continue;
+      const [from, to] = r ? [i, j] : [j, i];
+      (next[from] as number[]).push(to);
+      indeg[to] = (indeg[to] ?? 0) + 1;
+    }
+  }
+  const key = (i: number) => {
+    const d = ds[i] as T;
+    return d.layer * 1000 + d.box.x0 + d.box.y0 + d.box.z0;
+  };
+  const done = new Array<boolean>(n).fill(false);
+  const out: T[] = [];
+  for (let k = 0; k < n; k++) {
+    // 先に描くべき物が残っていない物のうち、いちばん奥の物。順番がぐるっと回ってしまったら、残りのいちばん奥の物
+    let pick = -1;
+    for (let i = 0; i < n; i++) if (!done[i] && indeg[i] === 0 && (pick < 0 || key(i) < key(pick))) pick = i;
+    if (pick < 0) for (let i = 0; i < n; i++) if (!done[i] && (pick < 0 || key(i) < key(pick))) pick = i;
+    done[pick] = true;
+    out.push(ds[pick] as T);
+    for (const j of next[pick] as number[]) indeg[j] = (indeg[j] ?? 0) - 1;
+  }
+  return out;
+}
+
+function floorItems(room: RoomDef, s: RoomState, ui: SceneUi): Drawable[] {
+  const out: Drawable[] = [];
   const dragId = ui.drag?.id ?? null;
   for (const [id, p] of Object.entries(s.floor)) {
     if (id === dragId) continue;
     const cls = `item${ui.selected === id ? ' sel' : ''}`;
     const anim = ui.anims.get(id);
+    const falling = anim?.kind === 'fall' && ui.now < anim.start + anim.dur ? anim : null;
+    const lift = settleLift(anim, ui.now) + (ui.selected === id ? 0.15 : 0);
+    // 落ちている途中：落ちる前の向きのまま、床へ（落ちきったら床の向き）
+    let pose: Pose = { ...floorPose(room, id, p), z: lift };
+    if (falling) {
+      const u = Math.max(0, (ui.now - falling.start) / falling.dur);
+      const f = falling.from;
+      pose = { x: f.x + (p.x - f.x) * u, y: f.y + (p.y - f.y) * u, z: f.z * (1 - u * u), face: f.face, lying: false };
+    }
     const t = s.trash[id];
     if (t) {
-      const lift = settleLift(anim, ui.now) + (ui.selected === id ? 0.15 : 0);
-      things.push({ key: p.x + p.y, svg: floorShadow(p.x, p.y, t.r) + `<g class="${cls}" data-id="${id}" data-at="floor" data-cat="trash">${ball(p.x, p.y, lift, t.r, C.paper)}</g>` });
+      const shadow = t.kind === 'paper' ? floorShadow(pose.x, pose.y, t.r) : '';
+      out.push({
+        box: boxAt(pose.x, pose.y, pose.z, trashExtent(t, p.turn)),
+        layer: 1,
+        svg: shadow + `<g class="${cls}" data-id="${id}" data-at="floor">${trashSvg(t, pose.x, pose.y, pose.z, p.turn)}</g>`,
+      });
       continue;
     }
-    const b = bookOf(room, id);
-    if (!b) continue;
-    if (anim?.kind === 'fall' && ui.now < anim.start + anim.dur) {
-      // 立てたまま、棚から床へ落ちていく（落ちきったら寝かせる）
-      const u = Math.max(0, (ui.now - anim.start) / anim.dur);
-      const [fx, fy, fz] = anim.from;
-      const tx = p.x - b.depth / 2;
-      const ty = p.y - b.t / 2;
-      const bx = fx + (tx - fx) * u;
-      const by = fy + (ty - fy) * u;
-      const bz = fz * (1 - u * u);
-      things.push({ key: bx + by, svg: `<g class="${cls}" data-id="${id}" data-at="floor" data-cat="${b.category}">${standingBook(room, b, bx, by, bz)}</g>` });
-      continue;
-    }
-    const lift = settleLift(anim, ui.now) + (ui.selected === id ? 0.15 : 0);
-    things.push({ key: p.x + p.y, svg: `<g class="${cls}" data-id="${id}" data-at="floor" data-cat="${b.category}">${lyingBook(room, b, p, lift)}</g>` });
+    const it = itemOf(room, id);
+    if (!it) continue;
+    const ext = extentOf(room.shapes[it.shape], pose);
+    const shadow = floorShadow(pose.x, pose.y, Math.max(ext[0], ext[1]) * 0.42);
+    out.push({ box: boxAt(pose.x, pose.y, pose.z, ext), layer: 1, svg: shadow + `<g class="${cls}" data-id="${id}" data-at="floor">${itemSvg(room, it, pose)}</g>` });
   }
+  return out;
+}
+
+function scene(room: RoomDef, s: RoomState, ui: SceneUi): Drawable[] {
+  const b = room.bookshelf;
+  const t = room.toyShelf;
+  const m = room.mugShelf;
+  const f = room.sofa;
+  const bin = room.bin;
   const binHot = ui.drag?.target.kind === 'bin' && ui.drag.target.ok;
-  things.push({ key: room.bin.x + room.bin.y, svg: binSvg(room, binHot) });
-  things.push({ key: ui.cat.x + ui.cat.y + (ui.cat.z > 0.5 ? -0.5 : 0), svg: catSvg(ui.cat) });
-  return things.sort((a, b) => a.key - b.key);
+  const c = ui.cat;
+  const ds: Drawable[] = [
+    { box: { x0: 0, y0: b.y0, z0: 0, x1: b.depth, y1: b.y1, z1: b.height }, layer: 0, svg: bookshelf(room, s, ui) },
+    { box: { x0: t.x0, y0: 0, z0: 0, x1: t.x1, y1: t.depth, z1: t.height }, layer: 0, svg: toyShelf(room, s, ui) },
+    { box: { x0: m.x0, y0: 0, z0: m.z - 0.15, x1: m.x1, y1: m.depth, z1: m.z + m.board * 2 + m.gap + 0.15 }, layer: 0, svg: mugShelf(room, s, ui) },
+    { box: { x0: 0, y0: f.y0, z0: 0, x1: f.depth, y1: f.y1, z1: f.backH }, layer: 0, svg: sofa(room, s, ui) },
+    { box: { x0: bin.x - bin.r, y0: bin.y - bin.r, z0: 0, x1: bin.x + bin.r, y1: bin.y + bin.r, z1: bin.h }, layer: 0, svg: binSvg(room, binHot) },
+    ...floorItems(room, s, ui),
+    {
+      box: { x0: c.x + CAT_BODY.x0, y0: c.y + CAT_BODY.y0, z0: c.z, x1: c.x + CAT_BODY.x1, y1: c.y + CAT_BODY.y1, z1: c.z + CAT_BODY.h },
+      layer: 2,
+      svg: catSvg(c),
+    },
+  ];
+  const bd = ui.bird;
+  if (bd) ds.push({ box: { x0: bd.x - 0.2, y0: bd.y - 0.2, z0: bd.z, x1: bd.x + 0.2, y1: bd.y + 0.2, z1: bd.z + 0.3 }, layer: 2, svg: birdSvg(bd, ui.now) });
+  return ds;
+}
+
+/** 床の影（家具や物より先に描く） */
+function shadows(room: RoomDef, ui: SceneUi): string {
+  let out = floorShadow(room.bin.x, room.bin.y, room.bin.r * 1.1);
+  if (ui.cat.z < 0.05) out += floorShadow(ui.cat.x, ui.cat.y, 0.75);
+  if (ui.bird) out += `<g opacity="${(ui.bird.alpha * 0.8).toFixed(2)}">${floorShadow(ui.bird.x, ui.bird.y, 0.22)}</g>`;
+  return out;
+}
+
+/** 「ちょい」「ちゅん」。ほかの物に隠れないように、いちばん上に描く */
+function labels(ui: SceneUi): string {
+  let out = '';
+  if (ui.cat.paw) {
+    const [tx, ty] = xy(ui.cat.x, ui.cat.y, ui.cat.z + 1.8);
+    out += `<text x="${tx}" y="${ty}" class="chui" text-anchor="middle">ちょい</text>`;
+  }
+  if (ui.bird?.peep) {
+    const [tx, ty] = xy(ui.bird.x, ui.bird.y, ui.bird.z + 0.9);
+    out += `<text x="${tx}" y="${ty}" class="chui" text-anchor="middle">ちゅん</text>`;
+  }
+  return out;
 }
 
 function dragSvg(room: RoomDef, s: RoomState, ui: SceneUi): string {
@@ -251,10 +424,10 @@ function dragSvg(room: RoomDef, s: RoomState, ui: SceneUi): string {
   const lift = CONFIG.feel.dragLiftPx;
   const t = s.trash[d.id];
   let inner = '';
-  if (t) inner = ball(0, 0, 0, t.r, C.paper);
+  if (t) inner = t.kind === 'paper' ? ball(0, 0, 0, t.r, '#f6f3ec') : trashSvg(t, 0, 0, 0, false);
   else {
-    const b = bookOf(room, d.id);
-    if (b) inner = standingBook(room, b, -b.depth / 2, -b.t / 2, 0);
+    const it = itemOf(room, d.id);
+    if (it) inner = itemSvg(room, it, { x: 0, y: 0, z: 0, face: it.shape === 'book' || it.shape === 'cushion' ? 'x' : 'y', lying: false });
   }
   return `<g class="dragging" transform="translate(${d.X.toFixed(1)} ${(d.Y - lift).toFixed(1)})">${inner}</g>`;
 }
@@ -263,17 +436,21 @@ function sparkles(room: RoomDef, ui: SceneUi): string {
   if (ui.cleanAt === null) return '';
   const u = (ui.now - ui.cleanAt) / 1400;
   if (u < 0 || u > 1) return '';
-  const sh = room.shelf;
+  const b = room.bookshelf;
+  const t = room.toyShelf;
+  const m = room.mugShelf;
+  const f = room.sofa;
   const spots: [number, number, number][] = [
-    [sh.depth, sh.y0 + 1.0, 4.0],
-    [sh.depth, sh.y1 - 1.2, 2.6],
-    [sh.depth, sh.y0 + 2.4, 1.2],
-    [5.5, 0, 3.6],
+    [b.depth, b.y0 + 1.0, 4.0],
+    [b.depth, b.y1 - 1.2, 1.8],
+    [(t.x0 + t.x1) / 2, t.depth, t.height * 0.7],
+    [(m.x0 + m.x1) / 2, m.depth, m.z + m.gap],
+    [f.depth, (f.y0 + f.y1) / 2, f.backH],
   ];
   const k = Math.sin(Math.PI * u);
   return spots
     .map(([x, y, z], i) => {
-      const [X, Y] = xy(x, y, z);
+      const [X, Y] = project(x, y, z);
       const r = (6 + (i % 2) * 3) * k;
       return `<path class="spark" d="M${X} ${Y - r} L${X + r * 0.3} ${Y - r * 0.3} L${X + r} ${Y} L${X + r * 0.3} ${Y + r * 0.3} L${X} ${Y + r} L${X - r * 0.3} ${Y + r * 0.3} L${X - r} ${Y} L${X - r * 0.3} ${Y - r * 0.3} Z"/>`;
     })
@@ -281,13 +458,13 @@ function sparkles(room: RoomDef, ui: SceneUi): string {
 }
 
 export function renderScene(room: RoomDef, s: RoomState, ui: SceneUi): string {
-  const things = floorThings(room, s, ui);
   return (
-    `<g class="static">${staticRoom(room)}</g>` +
-    shelf(room, s, ui) +
-    things.map((t) => t.svg).join('') +
+    `<g class="static">${staticRoom(room)}${shadows(room, ui)}</g>` +
+    sortDrawables(scene(room, s, ui))
+      .map((d) => d.svg)
+      .join('') +
     sparkles(room, ui) +
-    catLabel(ui.cat) +
+    labels(ui) +
     dragSvg(room, s, ui)
   );
 }

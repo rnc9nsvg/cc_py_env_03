@@ -20,7 +20,7 @@ const CAT_HEADROOM = 2.4;
  */
 export function roomViewBox(room: RoomDef): ViewBox {
   const { w, d, h } = room.size;
-  const top = Math.max(h, room.shelf.height + CAT_HEADROOM);
+  const top = Math.max(h, room.bookshelf.height + CAT_HEADROOM);
   const corners = [
     project(0, 0, top),
     project(w, 0, h),
