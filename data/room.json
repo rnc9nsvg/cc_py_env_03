@@ -1,0 +1,96 @@
+{
+  "_comment": "部屋の定義。長さの単位は「マス」（1マス＝床板1枚の幅）。x は右の壁ぞい、y は左の壁ぞい、z は高さ",
+  "size": {
+    "w": 10,
+    "d": 10,
+    "h": 5.6
+  },
+  "categories": [
+    {
+      "id": "novel",
+      "name": "小説",
+      "mark": "dot"
+    },
+    {
+      "id": "zukan",
+      "name": "図鑑",
+      "mark": "leaf"
+    }
+  ],
+  "shelf": {
+    "_comment": "左の壁ぞいの本棚。levels は下の段から順に。z は段の床（棚板の上の面）の高さ、h は入る高さ",
+    "y0": 1.0,
+    "y1": 5.6,
+    "depth": 1.1,
+    "height": 4.55,
+    "side": 0.12,
+    "board": 0.12,
+    "levels": [
+      {
+        "category": "zukan",
+        "z": 0.12,
+        "h": 1.6
+      },
+      {
+        "category": "novel",
+        "z": 1.86,
+        "h": 1.2
+      },
+      {
+        "category": "novel",
+        "z": 3.2,
+        "h": 1.2
+      }
+    ]
+  },
+  "bin": {
+    "x": 8.6,
+    "y": 8.6,
+    "r": 0.55,
+    "h": 1.1
+  },
+  "rug": {
+    "x0": 3.2,
+    "y0": 4.0,
+    "x1": 7.4,
+    "y1": 8.0
+  },
+  "window": {
+    "x0": 4.7,
+    "x1": 6.9,
+    "z0": 2.2,
+    "z1": 4.6
+  },
+  "catRest": {
+    "x": 6.8,
+    "y": 6.4
+  },
+  "start": {
+    "floorBooks": 7,
+    "trash": 4
+  },
+  "books": [
+    { "id": "n01", "category": "novel", "t": 0.24, "h": 0.95, "depth": 0.65, "color": "#c0504d" },
+    { "id": "n02", "category": "novel", "t": 0.3, "h": 1.05, "depth": 0.65, "color": "#4f81bd" },
+    { "id": "n03", "category": "novel", "t": 0.26, "h": 0.98, "depth": 0.65, "color": "#e8c35a" },
+    { "id": "n04", "category": "novel", "t": 0.34, "h": 1.08, "depth": 0.65, "color": "#7aa36b" },
+    { "id": "n05", "category": "novel", "t": 0.22, "h": 0.92, "depth": 0.65, "color": "#8064a2" },
+    { "id": "n06", "category": "novel", "t": 0.28, "h": 1.0, "depth": 0.65, "color": "#d98c4a" },
+    { "id": "n07", "category": "novel", "t": 0.32, "h": 1.06, "depth": 0.65, "color": "#4bacc6" },
+    { "id": "n08", "category": "novel", "t": 0.25, "h": 0.96, "depth": 0.65, "color": "#9bbb59" },
+    { "id": "n09", "category": "novel", "t": 0.29, "h": 1.02, "depth": 0.65, "color": "#7f7f7f" },
+    { "id": "n10", "category": "novel", "t": 0.23, "h": 0.94, "depth": 0.65, "color": "#e07a8f" },
+    { "id": "n11", "category": "novel", "t": 0.31, "h": 1.07, "depth": 0.65, "color": "#5a7fa8" },
+    { "id": "n12", "category": "novel", "t": 0.27, "h": 0.99, "depth": 0.65, "color": "#b5884a" },
+    { "id": "n13", "category": "novel", "t": 0.33, "h": 1.04, "depth": 0.65, "color": "#c0504d" },
+    { "id": "n14", "category": "novel", "t": 0.26, "h": 0.97, "depth": 0.65, "color": "#4bacc6" },
+    { "id": "n15", "category": "novel", "t": 0.24, "h": 0.93, "depth": 0.65, "color": "#e8c35a" },
+    { "id": "n16", "category": "novel", "t": 0.3, "h": 1.03, "depth": 0.65, "color": "#7aa36b" },
+    { "id": "z01", "category": "zukan", "t": 0.48, "h": 1.4, "depth": 0.9, "color": "#2f6b4f" },
+    { "id": "z02", "category": "zukan", "t": 0.55, "h": 1.48, "depth": 0.9, "color": "#1f4e79" },
+    { "id": "z03", "category": "zukan", "t": 0.5, "h": 1.36, "depth": 0.9, "color": "#8b3a2f" },
+    { "id": "z04", "category": "zukan", "t": 0.45, "h": 1.44, "depth": 0.9, "color": "#6b4c9a" },
+    { "id": "z05", "category": "zukan", "t": 0.52, "h": 1.5, "depth": 0.9, "color": "#b07d2b" },
+    { "id": "z06", "category": "zukan", "t": 0.47, "h": 1.38, "depth": 0.9, "color": "#2c7a7b" }
+  ]
+}
