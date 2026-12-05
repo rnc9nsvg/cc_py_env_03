@@ -1,5 +1,5 @@
 import { CONFIG } from '../config';
-import { extentOf, trashExtent } from '../state/room';
+import { CAN_H, extentOf, trashExtent } from '../state/room';
 import type { ItemDef, Pose, RoomDef, TrashDef } from '../types';
 import { ball, box, cylinder, flatCircle, ghostBox, poly, rectX, rectY, shade, xy } from './iso-svg';
 
@@ -220,14 +220,64 @@ export function ghostItem(room: RoomDef, it: ItemDef, pose: Pose): string {
 }
 
 const LEAF = ['#8cb35a', '#b8c45a', '#e0a040', '#d9774a'];
+const CAN = ['#d9534f', '#c9ccd1', '#5aa36b', '#4f81bd', '#e8c35a'];
+const BOTTLE_LABEL = ['#4f81bd', '#d9534f', '#6aa364', '#f0a33a'];
+const SNACK = ['#f0a33a', '#e8c35a', '#9b6fc0', '#e46f8f', '#4bacc6'];
 
-/** ゴミ（紙くず・小枝・葉っぱ）。(x, y, z) は底の真ん中 */
+const pick = (a: readonly string[], tint: number) => a[Math.min(a.length - 1, Math.floor(tint * a.length))] as string;
+
+/**
+ * 長い向き（turn なら y、そうでなければ x）にそった箱。u0 は長さ L のゴミの端からの位置、len は長さ、w は幅、h は高さ、z は底の高さ。
+ * 長い向きの小さい方から順に描くと、手前の箱が奥の箱を隠す
+ */
+function seg(x: number, y: number, z: number, turn: boolean, L: number, u0: number, len: number, w: number, h: number, color: string): string {
+  const a = -L / 2 + u0;
+  return turn ? box(x - w / 2, y + a, z, w, len, h, color) : box(x + a, y - w / 2, z, len, w, h, color);
+}
+
+/** ゴミ（紙くず・空き缶・ペットボトル・お菓子の袋・小枝・葉っぱ）。(x, y, z) は底の真ん中 */
 export function trashSvg(t: TrashDef, x: number, y: number, z: number, turn: boolean): string {
   if (t.kind === 'paper') return ball(x, y, z, t.r, PAPER);
   const [dx, dy, dz] = trashExtent(t, turn);
+  const L = t.r * 2;
+  if (t.kind === 'can') {
+    // 立てた空き缶：胴と、銀色のふた、プルタブ
+    const c = pick(CAN, t.tint);
+    const r = t.r * 0.95;
+    return (
+      cylinder(x, y, z, r, CAN_H, c, '#d9dde2', `stroke="${shade(c, -0.3)}" stroke-width=".8"`) +
+      flatCircle(x, y, z + CAN_H, r * 0.72, '#c3c8cf') +
+      flatCircle(x + r * 0.3, y - r * 0.3, z + CAN_H, r * 0.2, '#8e959e')
+    );
+  }
+  if (t.kind === 'bottle') {
+    // 寝かせたペットボトル：胴（ラベルの帯）、首、ふた
+    const w = turn ? dx : dy;
+    const [neck, cap] = [0.12, 0.07];
+    const body = L - neck - cap;
+    return (
+      seg(x, y, z, turn, L, 0, body, w, dz, '#cfe8f0') +
+      seg(x, y, z, turn, L, body * 0.3, body * 0.4, w, dz, pick(BOTTLE_LABEL, t.tint)) +
+      seg(x, y, z + (dz - 0.12) / 2, turn, L, body, neck, 0.12, 0.12, '#bfe0ea') +
+      seg(x, y, z + (dz - 0.13) / 2, turn, L, body + neck, cap, 0.13, 0.13, '#f4f1ea')
+    );
+  }
+  if (t.kind === 'snack') {
+    // お菓子の袋：平たい袋と、両はしのギザギザの部分、上の面の丸いマーク
+    const c = pick(SNACK, t.tint);
+    const w = turn ? dx : dy;
+    const end = 0.06;
+    const edge = shade(c, -0.2);
+    const [mx, my] = xy(x, y, z + dz);
+    return (
+      seg(x, y, z, turn, L, 0, end, w, dz * 0.5, edge) +
+      seg(x, y, z, turn, L, end, L - end * 2, w * 0.94, dz, c) +
+      seg(x, y, z, turn, L, L - end, end, w, dz * 0.5, edge) +
+      `<ellipse cx="${mx}" cy="${my}" rx="${(w * 0.28 * CONFIG.view.unitPx).toFixed(1)}" ry="${(w * 0.16 * CONFIG.view.unitPx).toFixed(1)}" fill="#fff" opacity=".85"/>`
+    );
+  }
   if (t.kind === 'twig') {
     const c = shade('#8a6a45', (t.tint - 0.5) * 0.3);
-    const L = t.r * 2;
     // 細い枝と、横に出た小さな枝
     return (
       box(x - dx / 2, y - dy / 2, z, dx, dy, dz, c) +
@@ -235,13 +285,13 @@ export function trashSvg(t: TrashDef, x: number, y: number, z: number, turn: boo
     );
   }
   // 葉っぱ：床に寝た、先のとがった形と葉脈
-  const color = LEAF[Math.min(LEAF.length - 1, Math.floor(t.tint * LEAF.length))] as string;
-  const L = t.r;
+  const color = pick(LEAF, t.tint);
+  const half = t.r;
   const W = (turn ? dx : dy) / 2;
   const zz = z + 0.02;
   const P = (u: number, v: number) => (turn ? xy(x + v, y + u, zz) : xy(x + u, y + v, zz));
   // 2次ベジェの制御点は、ふくらみの2倍の位置に置く
-  const [a, b, c, d] = [P(-L, 0), P(0, W * 2), P(L, 0), P(0, -W * 2)];
+  const [a, b, c, d] = [P(-half, 0), P(0, W * 2), P(half, 0), P(0, -W * 2)];
   return (
     `<path d="M${a[0]} ${a[1]} Q${b[0]} ${b[1]} ${c[0]} ${c[1]} Q${d[0]} ${d[1]} ${a[0]} ${a[1]} Z" fill="${color}" stroke="${shade(color, -0.3)}" stroke-width="1"/>` +
     `<line x1="${a[0]}" y1="${a[1]}" x2="${c[0]}" y2="${c[1]}" stroke="${shade(color, -0.3)}" stroke-width="1"/>`

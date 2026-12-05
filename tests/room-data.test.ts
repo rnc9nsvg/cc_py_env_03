@@ -10,22 +10,22 @@ describe('data/room.json', () => {
     expect(checkRoom(ROOM)).toEqual([]);
   });
 
-  it('M2 の部屋：本棚3段・本22冊（全部同じ形）、おもちゃ棚6マス・おもちゃ5個、マグの棚4か所・マグ3個、ソファ3席・クッション3個', () => {
-    expect(ROOM.bookshelf.levels).toHaveLength(3);
+  it('ゴミ屋敷の部屋：本棚5段・本44冊（全部同じ形）、おもちゃ棚9マス・おもちゃ8個、マグの棚4か所・マグ4個、ソファ3席・クッション3個', () => {
+    expect(ROOM.bookshelf.levels).toHaveLength(5);
     const books = ROOM.items.filter((it) => ROOM.shapes[it.shape].kind === 'book');
-    expect(books).toHaveLength(22);
+    expect(books).toHaveLength(44);
     expect(new Set(books.map((b) => b.shape))).toEqual(new Set(['book']));
     const spots = spotsOf(ROOM);
-    expect(spots.filter((s) => s.kind === 'toy')).toHaveLength(6);
-    expect(count(ROOM, 'toy')).toBe(5);
+    expect(spots.filter((s) => s.kind === 'toy')).toHaveLength(9);
+    expect(count(ROOM, 'toy')).toBe(8);
     expect(new Set(ROOM.items.filter((it) => ROOM.shapes[it.shape].kind === 'toy').map((it) => it.shape))).toEqual(new Set(['ball', 'block', 'car']));
     expect(spots.filter((s) => s.kind === 'mug')).toHaveLength(4);
-    expect(count(ROOM, 'mug')).toBe(3);
+    expect(count(ROOM, 'mug')).toBe(4);
     expect(spots.filter((s) => s.kind === 'cushion')).toHaveLength(3);
     expect(count(ROOM, 'cushion')).toBe(3);
   });
 
-  it('M3 で足した物：窓辺3か所・植木鉢3個、洗濯かご4か所・服4個（Tシャツ2枚・くつした2足）。最初に植木鉢1個・服2個を散らかす', () => {
+  it('M3 で足した物：窓辺3か所・植木鉢3個、洗濯かご4か所・服4個（Tシャツ2枚・くつした2足）', () => {
     const spots = spotsOf(ROOM);
     expect(spots.filter((s) => s.kind === 'plant')).toHaveLength(3);
     expect(count(ROOM, 'plant')).toBe(3);
@@ -33,13 +33,20 @@ describe('data/room.json', () => {
     expect(count(ROOM, 'cloth')).toBe(4);
     expect(ROOM.items.filter((it) => it.shape === 'shirt')).toHaveLength(2);
     expect(ROOM.items.filter((it) => it.shape === 'socks')).toHaveLength(2);
-    expect(ROOM.start.plant).toBe(1);
-    expect(ROOM.start.cloth).toBe(2);
+  });
+
+  it('最初に床に出すのは66個：本24・おもちゃ6・マグ3・クッション2・植木鉢1・服4・ゴミ26', () => {
+    const { _comment, ...start } = ROOM.start as typeof ROOM.start & { _comment?: string };
+    expect(start).toEqual({ book: 24, toy: 6, mug: 3, cushion: 2, plant: 1, cloth: 4, trash: 26 });
+  });
+
+  it('ラグはない（片付けに関係しないので、なくした）', () => {
+    expect('rug' in ROOM).toBe(false);
   });
 
   it('本はどの段にも入る高さで、本棚全体に入りきる', () => {
     for (const lv of ROOM.bookshelf.levels) expect(ROOM.shapes.book.h).toBeLessThanOrEqual(lv.h);
-    expect(levelCapacity(ROOM) * ROOM.bookshelf.levels.length).toBeGreaterThanOrEqual(22);
+    expect(levelCapacity(ROOM) * ROOM.bookshelf.levels.length).toBeGreaterThanOrEqual(count(ROOM, 'book'));
   });
 
   it('置き場の id は重ならない', () => {

@@ -125,7 +125,6 @@ export interface RoomDef {
   windowsill: WindowsillDef;
   basket: BasketDef;
   bin: BinDef;
-  rug: { x0: number; y0: number; x1: number; y1: number };
   window: { x0: number; x1: number; z0: number; z1: number };
   catRest: { x: number; y: number };
   /** 部屋を開いたときに床に散らかっている数 */
@@ -153,15 +152,17 @@ export interface Spot {
   z1: number;
 }
 
-/** 床に置いてある物の位置（中心） */
+/** 床に置いてある物の位置（x, y は中心、z は底の高さ。ほかの物の上に積んであれば 0 より上） */
 export interface FloorPos {
   x: number;
   y: number;
+  z: number;
   /** 向き（true なら長い辺が y 方向） */
   turn: boolean;
 }
 
-export type TrashKind = 'paper' | 'twig' | 'leaf';
+/** ゴミの種類。紙くず・空き缶・ペットボトル・お菓子の袋は最初から床にある。小枝・葉っぱは鳥が持ってくる */
+export type TrashKind = 'paper' | 'can' | 'bottle' | 'snack' | 'twig' | 'leaf';
 
 export interface TrashDef {
   id: string;

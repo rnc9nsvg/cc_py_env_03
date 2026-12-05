@@ -88,6 +88,26 @@ export function binHit(room: RoomDef, X: number, Y: number, snap: number): boole
   return X >= cx - rx - snap && X <= cx + rx + snap && Y >= top - ry - snap && Y <= bottom + ry + snap;
 }
 
+/**
+ * 床に置くときの位置。指の先に床の物（山）が見えていれば、見えている所の真下（そこに置くと、山の上に乗る）。
+ * 見えていなければ、指の真下の床
+ */
+export function floorAt(room: RoomDef, s: RoomState, id: string, X: number, Y: number): { x: number; y: number } {
+  const p = unproject(X, Y, 0);
+  let best = -Infinity;
+  for (const oid of Object.keys(s.floor)) {
+    if (oid === id) continue;
+    const b = boxOf(room, s, oid);
+    if (!b) continue;
+    // pickAt と同じく、画面の1点は (p.x + t, p.y + t, t) の直線。t が大きいほど手前
+    const tin = Math.max(b.x0 - p.x, b.y0 - p.y, b.z0);
+    const tout = Math.min(b.x1 - p.x, b.y1 - p.y, b.z1);
+    if (tin <= tout && tout > best) best = tout;
+  }
+  if (best > 0) return { x: p.x + best, y: p.y + best };
+  return floorBelow(X, Y);
+}
+
 /** 指の真下の床（壁の上なら、その壁の足もと） */
 export function floorBelow(X: number, Y: number): { x: number; y: number } {
   const p = unproject(X, Y, 0);
@@ -143,7 +163,7 @@ function nearestDest(room: RoomDef, s: RoomState, id: string, X: number, Y: numb
 export function targetAt(room: RoomDef, s: RoomState, id: string, X: number, Y: number, snap: number): Target {
   if (isTrash(s, id)) {
     if (binHit(room, X, Y, snap)) return { kind: 'bin', ok: true };
-    return { kind: 'floor', ...floorBelow(X, Y) };
+    return { kind: 'floor', ...floorAt(room, s, id, X, Y) };
   }
   const near = nearestDest(room, s, id, X, Y, snap);
   if (near?.kind === 'level') {
@@ -157,6 +177,6 @@ export function targetAt(room: RoomDef, s: RoomState, id: string, X: number, Y: 
     const below = sp.face === 'y' ? { x: xOnPlaneY(X, sp.plane), y: sp.plane } : { x: sp.plane, y: yOnPlaneX(X, sp.plane) };
     return { kind: 'spot', spot: sp.id, ok: c.ok, ...(c.ok ? {} : { why: c.reason }), below };
   }
-  return { kind: 'floor', ...floorBelow(X, Y) };
+  return { kind: 'floor', ...floorAt(room, s, id, X, Y) };
 }
 

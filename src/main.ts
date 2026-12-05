@@ -5,7 +5,7 @@ import { installPointer } from './input/pointer';
 import { createRng, randomSeed } from './lib/rng';
 import { birdPose } from './state/bird';
 import { catPose } from './state/cat';
-import { addTrash, initialState, insertBook, isClean, kindOf, locate, placeOnFloor, putInSpot, storedPose, throwAway } from './state/room';
+import { addTrash, floorPose, initialState, insertBook, isClean, kindOf, liftOut, locate, placeOnFloor, putInSpot, storedPose, throwAway } from './state/room';
 import { isVisiting, visitNow, visitTick, type Visit, type VisitConfig } from './state/visit';
 import type { Kind, RoomState, TrashKind } from './types';
 import { roomViewBox } from './view/layout';
@@ -66,7 +66,7 @@ const HINT: Record<Kind, string> = {
   plant: '植木鉢：窓辺の空いている所へ',
   cloth: '服：洗濯かごの空いている所へ',
 };
-const TRASH_NAME: Record<TrashKind, string> = { paper: '紙くず', twig: '小枝', leaf: '葉っぱ' };
+const TRASH_NAME: Record<TrashKind, string> = { paper: '紙くず', can: '空き缶', bottle: 'ペットボトル', snack: 'お菓子の袋', twig: '小枝', leaf: '葉っぱ' };
 
 /** 選んでいる・つまんでいる物の説明（画面の下） */
 function renderInfo(): void {
@@ -89,6 +89,22 @@ function setState(next: RoomState): void {
     toast('きれいになった');
   }
   dirty = true;
+}
+
+let liftMemo: { id: string; base: RoomState; view: RoomState } | null = null;
+/** id の物をつまんでいるあいだの部屋（山から抜いたら、上に乗っていた物は落ちている） */
+function lifted(id: string): RoomState {
+  if (!liftMemo || liftMemo.id !== id || liftMemo.base !== state) liftMemo = { id, base: state, view: liftOut(ROOM, state, id) };
+  return liftMemo.view;
+}
+
+/** 前に描いた部屋より下にある床の物（山の下の物を抜いたので落ちた物）に、落ちる動きをつける */
+function tumble(prev: RoomState, next: RoomState, now: number): void {
+  for (const [id, p] of Object.entries(next.floor)) {
+    const q = prev.floor[id];
+    if (!q || anims.has(id) || q.z - p.z < 0.01) continue;
+    anims.set(id, { kind: 'fall', from: floorPose(ROOM, id, q), start: now, dur: CONFIG.feel.tumbleMs * Math.sqrt(Math.max(0.25, q.z - p.z)) });
+  }
 }
 
 function settle(id: string): void {
@@ -114,7 +130,7 @@ function drop(id: string, t: Target): void {
   selected = null;
   if (t.kind === 'level' || t.kind === 'spot') {
     if (t.ok) {
-      setState(t.kind === 'level' ? insertBook(state, id, t.level, t.index) : putInSpot(state, id, t.spot));
+      setState(t.kind === 'level' ? insertBook(ROOM, state, id, t.level, t.index) : putInSpot(ROOM, state, id, t.spot));
       settle(id);
       return;
     }
@@ -126,7 +142,7 @@ function drop(id: string, t: Target): void {
     return;
   }
   if (t.kind === 'bin') {
-    if (t.ok) setState(throwAway(state, id));
+    if (t.ok) setState(throwAway(ROOM, state, id));
     return;
   }
   setState(placeOnFloor(ROOM, state, id, t.x, t.y, floorTurn(id)));
@@ -141,7 +157,7 @@ installPointer(svg, {
     dirty = true;
   },
   pickAt: (X, Y, tol) => pickAt(ROOM, state, X, Y, tol),
-  targetAt: (id, X, Y, snap) => targetAt(ROOM, state, id, X, Y, snap),
+  targetAt: (id, X, Y, snap) => targetAt(ROOM, lifted(id), id, X, Y, snap),
   dragMove: (id, X, Y, target) => {
     drag = { id, X, Y, target };
     dirty = true;
@@ -197,15 +213,25 @@ messBtn.addEventListener('click', () => {
   applyVisit(visitNow(ROOM, state, visit, performance.now(), visitRng, visitCfg, drag?.id ?? null, `bird${birdVisits + 1}`));
 });
 
+let shown: RoomState = state;
+
 function frame(now: number): void {
   applyVisit(visitTick(ROOM, state, visit, now, visitRng, visitCfg, drag?.id ?? null, `bird${birdVisits + 1}`));
   runVisitSteps(now);
+
+  // つまんでいる物は部屋から抜いて描く（山の上の物は落ちる）
+  const view = drag ? lifted(drag.id) : state;
+  if (view !== shown) {
+    tumble(shown, view, now);
+    shown = view;
+    dirty = true;
+  }
 
   for (const [id, a] of anims) if (now > a.start + a.dur) anims.delete(id);
   const sparkling = cleanAt !== null && now - cleanAt < 1500;
   const moving = isVisiting(visit);
   if (dirty || anims.size > 0 || moving || sparkling) {
-    svg.innerHTML = renderScene(ROOM, state, {
+    svg.innerHTML = renderScene(ROOM, view, {
       now,
       drag,
       selected,

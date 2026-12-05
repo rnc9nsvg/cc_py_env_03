@@ -49,7 +49,7 @@ describe('鳥が置いていくゴミ', () => {
     for (const st of plan.steps) s = addTrash(ROOM, s, st.trash, st.to.x, st.to.y, st.to.turn);
     expect(isClean(s)).toBe(false);
     expect(Object.keys(s.trash)).toHaveLength(plan.steps.length);
-    for (const st of plan.steps) s = throwAway(s, st.trash.id);
+    for (const st of plan.steps) s = throwAway(ROOM, s, st.trash.id);
     expect(isClean(s)).toBe(true);
     expect(locate(s, plan.steps[0]!.trash.id)).toEqual({ at: 'gone' });
   });

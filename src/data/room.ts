@@ -267,7 +267,7 @@ export function checkRoom(room: RoomDef): string[] {
   if (!inRoom(room.catRest.x, room.catRest.y)) errors.push('猫の休む場所が部屋の外');
 
   for (const k of KINDS) if (room.start[k] > count[k]) errors.push(`最初に床に出す数（${k}）が、物の数より多い`);
-  if (!(room.start.trash >= 0)) errors.push('最初の紙くずの数がおかしい');
+  if (!(room.start.trash >= 0)) errors.push('最初のゴミの数がおかしい');
   return errors;
 }
 
