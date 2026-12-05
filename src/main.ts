@@ -6,7 +6,7 @@ import { createRng, randomSeed } from './lib/rng';
 import { birdPose } from './state/bird';
 import { catPose } from './state/cat';
 import { addTrash, initialState, insertBook, isClean, kindOf, locate, placeOnFloor, putInSpot, storedPose, throwAway } from './state/room';
-import { visitTick, type Visit, type VisitConfig } from './state/visit';
+import { isVisiting, visitNow, visitTick, type Visit, type VisitConfig } from './state/visit';
 import type { Kind, RoomState, TrashKind } from './types';
 import { roomViewBox } from './view/layout';
 import { renderScene, type Anim } from './view/render';
@@ -16,8 +16,9 @@ const $ = <T extends Element>(sel: string) => document.querySelector(sel) as T;
 const svg = $<SVGSVGElement>('#room');
 const infoEl = $<HTMLElement>('#info');
 const toastEl = $<HTMLElement>('#toast');
+const messBtn = $<HTMLButtonElement>('#mess');
 
-// URL：?seed=数字 で同じ散らかり方、?wait=秒 で散らかしに来るまでの時間、?who=cat か bird で来る動物を決める（確かめる用）
+// URL：?seed=数字 で同じ散らかり方、?wait=秒 できれいになってから散らかしに来るまでの時間、?who=cat か bird で来る動物を決める（確かめる用）
 const url = new URL(window.location.href);
 const seedParam = Number(url.searchParams.get('seed'));
 const seed = Number.isInteger(seedParam) && seedParam > 0 ? seedParam : randomSeed();
@@ -27,6 +28,8 @@ const waitParam = Number(url.searchParams.get('wait'));
 const whoParam = url.searchParams.get('who');
 const visitCfg: VisitConfig = {
   waitSec: waitParam > 0 ? [waitParam, waitParam] : CONFIG.visit.waitSec,
+  messySec: CONFIG.visit.messySec,
+  maxMess: CONFIG.visit.maxMess,
   birdChance: CONFIG.visit.birdChance,
   cat: CONFIG.cat,
   bird: CONFIG.bird,
@@ -181,16 +184,25 @@ function runVisitSteps(now: number): void {
   }
 }
 
-function frame(now: number): void {
-  const r = visitTick(ROOM, state, visit, now, visitRng, visitCfg, drag?.id ?? null, `bird${birdVisits + 1}`);
+/** 猫か鳥が来るのを始める・終える（visitTick と「散らかす」ボタンの両方から） */
+function applyVisit(r: { visit: Visit; started?: Visit }): void {
   if (r.started?.mode === 'bird') birdVisits++;
   if (r.visit !== visit) dirty = true;
   visit = r.visit;
+  messBtn.disabled = isVisiting(visit);
+}
+
+messBtn.addEventListener('click', () => {
+  applyVisit(visitNow(ROOM, state, visit, performance.now(), visitRng, visitCfg, drag?.id ?? null, `bird${birdVisits + 1}`));
+});
+
+function frame(now: number): void {
+  applyVisit(visitTick(ROOM, state, visit, now, visitRng, visitCfg, drag?.id ?? null, `bird${birdVisits + 1}`));
   runVisitSteps(now);
 
   for (const [id, a] of anims) if (now > a.start + a.dur) anims.delete(id);
   const sparkling = cleanAt !== null && now - cleanAt < 1500;
-  const moving = visit.mode === 'cat' || visit.mode === 'bird';
+  const moving = isVisiting(visit);
   if (dirty || anims.size > 0 || moving || sparkling) {
     svg.innerHTML = renderScene(ROOM, state, {
       now,

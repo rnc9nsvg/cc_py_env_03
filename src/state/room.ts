@@ -82,7 +82,12 @@ export function locate(s: RoomState, id: string): Loc {
 
 /** 床がきれい（しまう物はぜんぶしまった、ゴミはぜんぶ捨てた） */
 export function isClean(s: RoomState): boolean {
-  return Object.keys(s.floor).length === 0;
+  return messCount(s) === 0;
+}
+
+/** 床に出ている物とゴミの数 */
+export function messCount(s: RoomState): number {
+  return Object.keys(s.floor).length;
 }
 
 function without(s: RoomState, id: string): RoomState {
