@@ -2,7 +2,9 @@ import './style.css';
 import { CONFIG } from './config';
 import { KIND_NAME, ROOM, spotOf } from './data/room';
 import { installPointer } from './input/pointer';
+import { project } from './iso/project';
 import { createRng, randomSeed } from './lib/rng';
+import { buzz, isSoundOn, play, setSoundOn, unlock } from './sound';
 import { birdPose } from './state/bird';
 import { catPose } from './state/cat';
 import { addTrash, floorPose, initialState, insertBook, isClean, kindOf, liftOut, locate, placeOnFloor, putInSpot, storedPose, throwAway } from './state/room';
@@ -10,7 +12,7 @@ import { isVisiting, visitNow, visitTick, type Visit, type VisitConfig } from '.
 import type { Kind, RoomState, TrashKind } from './types';
 import { clampCamera, edgePush, initialCamera, panBy, viewOf, zoomAround, type Camera } from './view/camera';
 import { roomViewBox } from './view/layout';
-import { renderScene, type Anim } from './view/render';
+import { renderScene, type Anim, type Toss } from './view/render';
 import { pickAt, targetAt, type Target } from './view/targets';
 
 const $ = <T extends Element>(sel: string) => document.querySelector(sel) as T;
@@ -18,6 +20,7 @@ const svg = $<SVGSVGElement>('#room');
 const infoEl = $<HTMLElement>('#info');
 const toastEl = $<HTMLElement>('#toast');
 const messBtn = $<HTMLButtonElement>('#mess');
+const soundBtn = $<HTMLButtonElement>('#sound');
 const fitBtn = $<HTMLButtonElement>('#fit');
 
 // URL：?seed=数字 で同じ散らかり方、?wait=秒 できれいになってから散らかしに来るまでの時間、?who=cat か bird で来る動物を決める（確かめる用）
@@ -45,6 +48,9 @@ let birdVisits = 0;
 const visitRng = createRng(seed ^ 0x5bd1e995);
 const anims = new Map<string, Anim>();
 const doneSteps = new Set<string>();
+/** ゴミ箱に吸い込まれている途中のゴミと、最後にゴミ箱に入った時刻 */
+let tosses: Toss[] = [];
+let binBump: number | null = null;
 let drag: { id: string; X: number; Y: number; lift: number; target: Target } | null = null;
 let selected: string | null = null;
 let cleanAt: number | null = null;
@@ -135,7 +141,9 @@ function tumble(prev: RoomState, next: RoomState, now: number): void {
   for (const [id, p] of Object.entries(next.floor)) {
     const q = prev.floor[id];
     if (!q || anims.has(id) || q.z - p.z < 0.01) continue;
-    anims.set(id, { kind: 'fall', from: floorPose(ROOM, id, q), start: now, dur: CONFIG.feel.tumbleMs * Math.sqrt(Math.max(0.25, q.z - p.z)) });
+    const dur = CONFIG.feel.tumbleMs * Math.sqrt(Math.max(0.25, q.z - p.z));
+    anims.set(id, { kind: 'fall', from: floorPose(ROOM, id, q), start: now, dur });
+    play('drop', dur / 1000);
   }
 }
 
@@ -158,27 +166,45 @@ function whyText(t: Target): string | null {
   return sp ? `ここは${KIND_NAME[sp.kind]}の場所` : null;
 }
 
-function drop(id: string, t: Target): void {
+/** ゴミをゴミ箱に捨てる。離した所（タップで捨てたときは、床のゴミの所）から、ゴミ箱に吸い込まれていく */
+function toss(id: string, from: { X: number; Y: number } | null): void {
+  const trash = state.trash[id];
+  const l = locate(state, id);
+  const start = from ?? (l.at === 'floor' ? { X: project(l.pos.x, l.pos.y, l.pos.z)[0], Y: project(l.pos.x, l.pos.y, l.pos.z)[1] } : null);
+  setState(throwAway(ROOM, state, id));
+  if (!trash || !start) return;
+  const dur = CONFIG.feel.tossMs;
+  tosses.push({ trash, from: start, start: performance.now(), dur });
+  play('bin', dur / 1000);
+  if (trash.kind === 'can' || trash.kind === 'bottle') play('clink', dur / 1000 + 0.02);
+  window.setTimeout(() => buzz(CONFIG.sound.vibrate.bin), dur);
+}
+
+function drop(id: string, t: Target, from: { X: number; Y: number } | null): void {
   selected = null;
   if (t.kind === 'level' || t.kind === 'spot') {
     if (t.ok) {
       setState(t.kind === 'level' ? insertBook(ROOM, state, id, t.level, t.index) : putInSpot(ROOM, state, id, t.spot));
       settle(id);
+      play('put');
+      buzz(CONFIG.sound.vibrate.put);
       return;
     }
-    // しまえない所で離したら、その前の床に落ちる
+    // しまえない所で離したら、その前の床に落ちる（失敗っぽい音は鳴らさない。床の音だけ）
     const msg = whyText(t);
     if (msg) toast(msg);
     setState(placeOnFloor(ROOM, state, id, t.below.x, t.below.y, floorTurn(id)));
     settle(id);
+    play('floor');
     return;
   }
   if (t.kind === 'bin') {
-    if (t.ok) setState(throwAway(ROOM, state, id));
+    if (t.ok) toss(id, from);
     return;
   }
   setState(placeOnFloor(ROOM, state, id, t.x, t.y, floorTurn(id)));
   settle(id);
+  play('floor');
 }
 
 const pointer = installPointer(svg, {
@@ -243,6 +269,22 @@ function stepCamAnim(now: number): void {
   if (drag) pointer.refresh();
 }
 
+// 音：ブラウザのきまりで、画面にさわってから鳴らせるようになる
+for (const type of ['pointerdown', 'pointerup', 'keydown'] as const) window.addEventListener(type, unlock, { passive: true });
+
+function renderSoundBtn(): void {
+  const isOn = isSoundOn();
+  soundBtn.setAttribute('aria-pressed', String(isOn));
+  soundBtn.setAttribute('aria-label', isOn ? '音と振動を消す' : '音と振動を出す');
+  soundBtn.title = isOn ? '音と振動を消す' : '音と振動を出す';
+  soundBtn.classList.toggle('off', !isOn);
+}
+soundBtn.addEventListener('click', () => {
+  setSoundOn(!isSoundOn());
+  renderSoundBtn();
+  if (isSoundOn()) play('put');
+});
+renderSoundBtn();
 
 /** 猫・鳥の計画のうち、時間が来た分を進める（物を落とす・ゴミを置く） */
 function runVisitSteps(now: number): void {
@@ -261,6 +303,7 @@ function runVisitSteps(now: number): void {
       if (selected === st.id) selected = null;
       setState(placeOnFloor(ROOM, state, st.id, st.to.x, st.to.y, st.to.turn));
       anims.set(st.id, { kind: 'fall', from, start: now, dur: CONFIG.feel.fallMs });
+      play('drop', CONFIG.feel.fallMs / 1000);
     }
   }
   if (visit.mode === 'bird') {
@@ -272,6 +315,7 @@ function runVisitSteps(now: number): void {
       const b = birdPose(plan, st.at);
       setState(addTrash(ROOM, state, st.trash, st.to.x, st.to.y, st.to.turn));
       anims.set(st.trash.id, { kind: 'fall', from: { x: b.x, y: b.y, z: b.z, face: 'y', lying: false }, start: now, dur: CONFIG.feel.fallMs });
+      play('drop', CONFIG.feel.fallMs / 1000);
     }
   }
 }
@@ -308,9 +352,18 @@ function frame(now: number): void {
   }
 
   for (const [id, a] of anims) if (now > a.start + a.dur) anims.delete(id);
+  // ゴミ箱に入りきったゴミは消して、ゴミ箱をゆらす
+  const landed = tosses.filter((t) => now >= t.start + t.dur);
+  if (landed.length > 0) {
+    binBump = Math.max(...landed.map((t) => t.start + t.dur));
+    tosses = tosses.filter((t) => now < t.start + t.dur);
+    dirty = true;
+  }
   const sparkling = cleanAt !== null && now - cleanAt < 1500;
   const moving = isVisiting(visit);
-  if (dirty || anims.size > 0 || moving || sparkling) {
+  // ゆれ終わったあとにもう一度描いて、まっすぐに戻す
+  const tossing = tosses.length > 0 || (binBump !== null && now - binBump <= CONFIG.feel.binWobbleMs + 100);
+  if (dirty || anims.size > 0 || moving || sparkling || tossing) {
     svg.innerHTML = renderScene(ROOM, view, {
       now,
       drag,
@@ -319,6 +372,8 @@ function frame(now: number): void {
       bird: visit.mode === 'bird' ? birdPose(visit.plan, now) : null,
       anims,
       cleanAt,
+      tosses,
+      binBump,
     });
     renderInfo();
     dirty = false;

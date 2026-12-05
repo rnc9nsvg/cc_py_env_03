@@ -48,7 +48,7 @@ h1 span,
 }
 .tools {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 10px;
 }
 /* 「散らかす」：猫か鳥をすぐ呼ぶ。来ている間は押せない */
@@ -80,9 +80,48 @@ h1 span,
   opacity: 0.55;
   cursor: default;
 }
+/* 「音」：音と振動を消す・つける */
+.round {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+  background: #fffaf0;
+  border: 1.5px solid #d9b27a;
+  border-radius: 999px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.round svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.round .spk {
+  fill: currentColor;
+}
+.round .mute,
+.round.off .wave {
+  display: none;
+}
+.round.off .mute {
+  display: inline;
+}
+.round.off {
+  color: var(--mute);
+}
+.round:hover,
 .fit:hover {
   border-color: var(--hot);
 }
+.round:focus-visible,
 .fit:focus-visible {
   outline: 2px solid var(--hot);
   outline-offset: 2px;
@@ -241,6 +280,10 @@ h1 span,
   }
   .mess {
     padding: 2px 12px;
+  }
+  .round {
+    width: 28px;
+    height: 28px;
   }
   .info {
     padding: 2px 16px 4px;
