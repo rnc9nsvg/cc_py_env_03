@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
 import { ROOM, spotOf } from '../src/data/room';
 import { createRng } from '../src/lib/rng';
-import { catPose, planMess, type Furniture } from '../src/state/cat';
+import { catPose, planMess, type CatConfig, type Furniture } from '../src/state/cat';
 import { clampToFloor, floorRadius, locate } from '../src/state/room';
 import type { RoomState } from '../src/types';
 import { cleanRoom } from './helpers';
@@ -12,47 +12,72 @@ const cfg = CONFIG.cat;
 const FURNITURE_OF_KIND = { toy: 'toyShelf', mug: 'mugShelf', cushion: 'sofa' } as const;
 
 describe('何を落とすか', () => {
-  it('家具を1つ選んで、そこにある物を1〜3個、順番に、その家具の前の床に落とす', () => {
+  it('家具を決めた数だけ（重ならないように）回って、家具ごとに1〜3個、順番に、その家具の前の床に落とす', () => {
     const s = cleanRoom();
     for (let seed = 1; seed <= 80; seed++) {
       const plan = planMess(ROOM, s, 1000, createRng(seed), cfg)!;
-      expect(plan.steps.length).toBeGreaterThanOrEqual(cfg.items[0]);
-      expect(plan.steps.length).toBeLessThanOrEqual(cfg.items[1]);
+      expect(plan.stops.length).toBeGreaterThanOrEqual(cfg.stops[0]);
+      expect(plan.stops.length).toBeLessThanOrEqual(cfg.stops[1]);
+      const fs = plan.stops.map((st) => st.furniture);
+      expect(new Set(fs).size).toBe(fs.length);
       const ids = plan.steps.map((st) => st.id);
       expect(new Set(ids).size).toBe(ids.length);
+      plan.stops.forEach((stop, k) => {
+        const mine = plan.steps.filter((st) => st.stop === k);
+        expect(mine.length).toBeGreaterThanOrEqual(cfg.items[0]);
+        expect(mine.length).toBeLessThanOrEqual(cfg.items[1]);
+        // 飛び乗ってから落として、落とし終わってから次へ
+        expect(stop.jumpAt).toBe(k === 0 ? 1000 : plan.stops[k - 1]!.leaveAt);
+        for (const st of mine) {
+          expect(st.at).toBeGreaterThan(stop.jumpAt + cfg.jumpMs);
+          expect(st.at).toBeLessThan(stop.leaveAt);
+        }
+      });
       for (let i = 0; i < plan.steps.length; i++) {
         const st = plan.steps[i]!;
+        const f = plan.stops[st.stop]!.furniture;
         const l = locate(s, st.id);
         // 落とす前の場所が合っていて、その家具の物
         if (st.from.at === 'shelf') {
-          expect(plan.furniture).toBe('bookshelf');
+          expect(f).toBe('bookshelf');
           expect(l).toMatchObject({ at: 'shelf', level: st.from.level });
-          expect(st.from.level).toBe((plan.steps[0]!.from as { level: number }).level);
+          const first = plan.steps.find((x) => x.stop === st.stop)!;
+          expect(st.from.level).toBe((first.from as { level: number }).level);
         } else {
           expect(l).toEqual({ at: 'spot', spot: st.from.spot });
-          expect(FURNITURE_OF_KIND[spotOf(ROOM, st.from.spot)!.kind]).toBe(plan.furniture);
+          expect(FURNITURE_OF_KIND[spotOf(ROOM, st.from.spot)!.kind]).toBe(f);
         }
         if (i > 0) expect(st.at).toBeGreaterThan(plan.steps[i - 1]!.at);
         // 落ちる先は、そのまま床に置ける場所で、家具の前
         const q = clampToFloor(ROOM, st.to.x, st.to.y, floorRadius(ROOM, s, st.id));
         expect(q.x).toBeCloseTo(st.to.x, 6);
         expect(q.y).toBeCloseTo(st.to.y, 6);
-        if (plan.furniture === 'bookshelf') expect(st.to.x).toBeGreaterThan(ROOM.bookshelf.depth);
-        if (plan.furniture === 'sofa') expect(st.to.x).toBeGreaterThan(ROOM.sofa.depth);
-        if (plan.furniture === 'toyShelf') expect(st.to.y).toBeGreaterThan(ROOM.toyShelf.depth);
-        if (plan.furniture === 'mugShelf') expect(st.to.y).toBeGreaterThan(ROOM.mugShelf.depth);
+        if (f === 'bookshelf') expect(st.to.x).toBeGreaterThan(ROOM.bookshelf.depth);
+        if (f === 'sofa') expect(st.to.x).toBeGreaterThan(ROOM.sofa.depth);
+        if (f === 'toyShelf') expect(st.to.y).toBeGreaterThan(ROOM.toyShelf.depth);
+        if (f === 'mugShelf') expect(st.to.y).toBeGreaterThan(ROOM.mugShelf.depth);
       }
       expect(plan.start).toBe(1000);
-      expect(plan.leaveAt).toBeGreaterThan(plan.steps[plan.steps.length - 1]!.at);
-      expect(plan.end).toBeGreaterThan(plan.leaveAt);
+      const last = plan.stops[plan.stops.length - 1]!;
+      expect(last.leaveAt).toBeGreaterThan(plan.steps[plan.steps.length - 1]!.at);
+      expect(plan.end).toBe(last.leaveAt + cfg.jumpMs);
     }
   });
 
   it('本棚・おもちゃ棚・マグの棚・ソファのどれも選ばれることがある', () => {
     const s = cleanRoom();
     const seen = new Set<Furniture>();
-    for (let seed = 1; seed <= 200; seed++) seen.add(planMess(ROOM, s, 0, createRng(seed), cfg)!.furniture);
+    for (let seed = 1; seed <= 200; seed++) for (const st of planMess(ROOM, s, 0, createRng(seed), cfg)!.stops) seen.add(st.furniture);
     expect([...seen].sort()).toEqual(['bookshelf', 'mugShelf', 'sofa', 'toyShelf']);
+  });
+
+  it('物がある家具が決めた数より少なければ、ある分だけ回る', () => {
+    const s: RoomState = { levels: [['b01', 'b02'], [], []], spots: {}, floor: {}, trash: {} };
+    const many: CatConfig = { ...cfg, stops: [3, 3] };
+    for (let seed = 1; seed <= 20; seed++) {
+      const plan = planMess(ROOM, s, 0, createRng(seed), many)!;
+      expect(plan.stops.map((st) => st.furniture)).toEqual(['bookshelf']);
+    }
   });
 
   it('つまんでいる物は落とさない。何もしまっていなければ落とさない', () => {
@@ -74,7 +99,7 @@ describe('何を落とすか', () => {
 });
 
 describe('猫のいる場所', () => {
-  it('休んでいるときは休む場所、散らかすときは家具の上に乗って、また戻る', () => {
+  it('休んでいるときは休む場所、散らかすときは家具の上に順に乗って、また戻る', () => {
     const s = cleanRoom();
     expect(catPose(ROOM, null, 0, cfg)).toMatchObject({ x: ROOM.catRest.x, y: ROOM.catRest.y, z: 0 });
     const tops: Record<Furniture, number> = {
@@ -85,9 +110,20 @@ describe('猫のいる場所', () => {
     };
     for (let seed = 1; seed <= 40; seed++) {
       const plan = planMess(ROOM, s, 0, createRng(seed), cfg)!;
-      const on = catPose(ROOM, plan, cfg.jumpMs + 10, cfg);
-      expect(on.z).toBeCloseTo(tops[plan.furniture], 6);
-      expect(catPose(ROOM, plan, plan.steps[0]!.at + 10, cfg).paw).toBe(true);
+      plan.stops.forEach((stop, k) => {
+        const on = catPose(ROOM, plan, stop.jumpAt + cfg.jumpMs + 10, cfg);
+        expect(on.z).toBeCloseTo(tops[stop.furniture], 6);
+        expect(on.x).toBeCloseTo(stop.spot.x, 6);
+        expect(on.y).toBeCloseTo(stop.spot.y, 6);
+        const first = plan.steps.find((st) => st.stop === k)!;
+        expect(catPose(ROOM, plan, first.at + 10, cfg).paw).toBe(true);
+        // 飛び移っている途中は、家具の上より高く跳ぶ
+        if (k > 0) {
+          const prev = plan.stops[k - 1]!.spot;
+          const mid = catPose(ROOM, plan, stop.jumpAt + cfg.jumpMs / 2, cfg);
+          expect(mid.z).toBeGreaterThan((prev.z + stop.spot.z) / 2);
+        }
+      });
       const back = catPose(ROOM, plan, plan.end, cfg);
       expect(back.x).toBeCloseTo(ROOM.catRest.x, 6);
       expect(back.z).toBeCloseTo(0, 6);
