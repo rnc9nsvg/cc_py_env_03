@@ -1,37 +1,55 @@
 import { describe, expect, it } from 'vitest';
-import { ROOM } from '../src/data/room';
+import { footprints, ROOM, shapeOf, spotsOf } from '../src/data/room';
 import {
-  bookOf,
+  addTrash,
   canPlace,
   clampToFloor,
+  floorRadius,
   freeWidth,
+  hiddenOnFloor,
   initialState,
   innerRange,
   insertBook,
   isClean,
+  kindOf,
   locate,
   placeOnFloor,
-  slotsOf,
+  putInSpot,
+  rowSlots,
   throwAway,
   usedWidth,
 } from '../src/state/room';
-import type { RoomState } from '../src/types';
+import type { Kind, RoomState } from '../src/types';
 
-const novel = ROOM.books.find((b) => b.category === 'novel')!;
-const zukan = ROOM.books.find((b) => b.category === 'zukan')!;
-const ZUKAN_LEVEL = 0;
-const NOVEL_LEVEL = 1;
+const ofKind = (k: Kind) => ROOM.items.filter((it) => ROOM.shapes[it.shape].kind === k).map((it) => it.id);
+const books = ofKind('book');
+const toys = ofKind('toy');
+const mugs = ofKind('mug');
+const cushions = ofKind('cushion');
+const spotIds = (k: Kind) => spotsOf(ROOM).filter((s) => s.kind === k).map((s) => s.id);
+const empty = (): RoomState => ({ levels: [[], [], []], spots: {}, floor: {}, trash: {} });
 
-/** すべての物の居場所がひとつずつになっているか */
+/** すべての物の居場所がひとつずつで、入るはずの場所に入っているか */
 function checkConsistent(s: RoomState): void {
   const seen = new Map<string, number>();
-  for (const ids of s.levels) for (const id of ids) seen.set(id, (seen.get(id) ?? 0) + 1);
-  for (const id of Object.keys(s.floor)) seen.set(id, (seen.get(id) ?? 0) + 1);
+  const add = (id: string) => seen.set(id, (seen.get(id) ?? 0) + 1);
+  for (const ids of s.levels) ids.forEach(add);
+  Object.values(s.spots).forEach(add);
+  Object.keys(s.floor).forEach(add);
   for (const [id, n] of seen) expect(n, id).toBe(1);
-  for (const b of ROOM.books) expect(seen.has(b.id), b.id).toBe(true);
-  // 段からはみ出していない
+  for (const it of ROOM.items) expect(seen.has(it.id), it.id).toBe(true);
   const [a, b] = innerRange(ROOM);
-  s.levels.forEach((ids) => expect(usedWidth(ROOM, ids)).toBeLessThanOrEqual(b - a + 1e-9));
+  s.levels.forEach((ids) => {
+    expect(usedWidth(ROOM, ids)).toBeLessThanOrEqual(b - a + 1e-9);
+    for (const id of ids) expect(kindOf(ROOM, s, id)).toBe('book');
+  });
+  for (const [spot, id] of Object.entries(s.spots)) expect(kindOf(ROOM, s, id)).toBe(spotsOf(ROOM).find((x) => x.id === spot)?.kind);
+}
+
+/** 床の上の位置が、家具・ゴミ箱・壁にめり込んでいないか */
+function onFreeFloor(x: number, y: number, r: number): boolean {
+  const q = clampToFloor(ROOM, x, y, r);
+  return Math.abs(q.x - x) < 1e-6 && Math.abs(q.y - y) < 1e-6;
 }
 
 describe('最初の状態', () => {
@@ -40,126 +58,217 @@ describe('最初の状態', () => {
     expect(initialState(ROOM, 7)).not.toEqual(initialState(ROOM, 8));
   });
 
-  it('決まった数の本と紙くずが床にあり、残りの本は自分の種類の段にある', () => {
+  it('決まった数の物と紙くずが床にあり、残りはそれぞれの場所にある', () => {
     for (const seed of [1, 2, 3, 42, 999]) {
       const s = initialState(ROOM, seed);
       checkConsistent(s);
-      const floorBooks = Object.keys(s.floor).filter((id) => bookOf(ROOM, id));
-      expect(floorBooks).toHaveLength(ROOM.start.floorBooks);
+      const onFloor = (k: Kind) => Object.keys(s.floor).filter((id) => kindOf(ROOM, s, id) === k).length;
+      expect(onFloor('book')).toBe(ROOM.start.book);
+      expect(onFloor('toy')).toBe(ROOM.start.toy);
+      expect(onFloor('mug')).toBe(ROOM.start.mug);
+      expect(onFloor('cushion')).toBe(ROOM.start.cushion);
       expect(Object.keys(s.trash)).toHaveLength(ROOM.start.trash);
-      s.levels.forEach((ids, i) => {
-        for (const id of ids) expect(bookOf(ROOM, id)?.category).toBe(ROOM.shelf.levels[i]?.category);
-      });
       expect(isClean(s)).toBe(false);
     }
   });
 
-  it('床の物は、壁・本棚・ゴミ箱にめり込んでいない', () => {
-    const s = initialState(ROOM, 5);
-    for (const p of Object.values(s.floor)) {
-      const q = clampToFloor(ROOM, p.x, p.y, 0.1);
-      expect(q.x).toBeCloseTo(p.x, 6);
-      expect(q.y).toBeCloseTo(p.y, 6);
+  it('床の物は、壁・家具・ゴミ箱にめり込んでいない', () => {
+    for (const seed of [5, 6, 7]) {
+      const s = initialState(ROOM, seed);
+      for (const p of Object.values(s.floor)) expect(onFreeFloor(p.x, p.y, 0.1)).toBe(true);
+    }
+  });
+
+  it('床の物は、休んでいる猫やゴミ箱の後ろに隠れない', () => {
+    for (let seed = 1; seed <= 300; seed++) {
+      const s = initialState(ROOM, seed);
+      for (const [id, p] of Object.entries(s.floor)) expect(hiddenOnFloor(ROOM, p.x, p.y, floorRadius(ROOM, s, id)), `${seed} ${id}`).toBe(false);
     }
   });
 });
 
-describe('段に入れられるか', () => {
-  const s0: RoomState = { levels: [[], [], []], floor: {}, trash: {} };
+describe('床の物が隠れるか', () => {
+  const c = ROOM.catRest;
+  const b = ROOM.bin;
+  it('猫のいる所とそのすぐ奥、ゴミ箱のすぐ奥は隠れる', () => {
+    expect(hiddenOnFloor(ROOM, c.x, c.y, 0.2)).toBe(true);
+    expect(hiddenOnFloor(ROOM, c.x - 1.2, c.y - 0.8, 0.2)).toBe(true);
+    expect(hiddenOnFloor(ROOM, b.x - 0.9, b.y - 0.9, 0.2)).toBe(true);
+  });
+  it('猫やゴミ箱より手前や、画面の上で離れている所は隠れない', () => {
+    expect(hiddenOnFloor(ROOM, c.x + 1.2, c.y, 0.2)).toBe(false);
+    expect(hiddenOnFloor(ROOM, c.x - 1.5, c.y + 1.4, 0.2)).toBe(false);
+    expect(hiddenOnFloor(ROOM, b.x + 0.9, b.y, 0.2)).toBe(false);
+    expect(hiddenOnFloor(ROOM, c.x - 4, c.y - 4, 0.2)).toBe(false);
+    expect(hiddenOnFloor(ROOM, c.x + 2, c.y - 3, 0.2)).toBe(false);
+  });
+  it('本棚とソファのあいだの狭いすきまに置いた物は、家具の前に出る', () => {
+    const y = (ROOM.bookshelf.y1 + ROOM.sofa.y0) / 2;
+    const p = clampToFloor(ROOM, 0.5, y, 0.18);
+    expect(p.x).toBeGreaterThan(Math.max(ROOM.bookshelf.depth, ROOM.sofa.depth) + 0.18);
+  });
+});
 
-  it('同じ種類の段なら入る', () => {
-    expect(canPlace(ROOM, s0, novel.id, NOVEL_LEVEL)).toEqual({ ok: true });
-    expect(canPlace(ROOM, s0, zukan.id, ZUKAN_LEVEL)).toEqual({ ok: true });
+describe('しまえるか', () => {
+  it('本は、本棚のどの段にも入る（種類の区別はない）', () => {
+    for (const id of books.slice(0, 5)) {
+      ROOM.bookshelf.levels.forEach((_, level) => expect(canPlace(ROOM, empty(), id, { at: 'shelf', level })).toEqual({ ok: true }));
+    }
   });
 
-  it('ちがう種類の段には入らない', () => {
-    expect(canPlace(ROOM, s0, novel.id, ZUKAN_LEVEL)).toEqual({ ok: false, reason: 'category' });
-    expect(canPlace(ROOM, s0, zukan.id, NOVEL_LEVEL)).toEqual({ ok: false, reason: 'category' });
+  it('本以外は本棚に入らない。本は決まった置き場に入らない', () => {
+    for (const id of [toys[0]!, mugs[0]!, cushions[0]!]) expect(canPlace(ROOM, empty(), id, { at: 'shelf', level: 0 })).toEqual({ ok: false, reason: 'kind' });
+    for (const spot of spotsOf(ROOM)) expect(canPlace(ROOM, empty(), books[0]!, { at: 'spot', spot: spot.id })).toEqual({ ok: false, reason: 'kind' });
   });
 
-  it('紙くずは段に入らない', () => {
-    expect(canPlace(ROOM, { ...s0, trash: { trash1: { id: 'trash1', r: 0.2 } } }, 'trash1', NOVEL_LEVEL)).toEqual({
-      ok: false,
-      reason: 'notBook',
-    });
+  it('おもちゃはおもちゃ棚、マグはマグの棚、クッションはソファの、空いている所ならどこでも入る', () => {
+    const cases: [string[], Kind][] = [
+      [toys, 'toy'],
+      [mugs, 'mug'],
+      [cushions, 'cushion'],
+    ];
+    for (const [ids, kind] of cases) {
+      for (const spot of spotsOf(ROOM)) {
+        const want = spot.kind === kind ? { ok: true } : { ok: false, reason: 'kind' };
+        expect(canPlace(ROOM, empty(), ids[0]!, { at: 'spot', spot: spot.id }), `${ids[0]} → ${spot.id}`).toEqual(want);
+      }
+    }
+  });
+
+  it('ほかの物が入っている所には入らない。自分が入っている所ならいい', () => {
+    const [t1, t2] = toys;
+    const [spot] = spotIds('toy');
+    const s = putInSpot(empty(), t1!, spot!);
+    expect(canPlace(ROOM, s, t2!, { at: 'spot', spot: spot! })).toEqual({ ok: false, reason: 'taken' });
+    expect(canPlace(ROOM, s, t1!, { at: 'spot', spot: spot! })).toEqual({ ok: true });
+  });
+
+  it('ゴミはどこにもしまえない', () => {
+    const s = addTrash(ROOM, empty(), { id: 'trash1', kind: 'paper', r: 0.2, tint: 0 }, 5, 5);
+    expect(canPlace(ROOM, s, 'trash1', { at: 'shelf', level: 1 })).toEqual({ ok: false, reason: 'kind' });
+    expect(canPlace(ROOM, s, 'trash1', { at: 'spot', spot: spotIds('toy')[0]! })).toEqual({ ok: false, reason: 'kind' });
   });
 
   it('段がいっぱいなら入らない。同じ段の中で動かすだけなら入る', () => {
-    const novels = ROOM.books.filter((b) => b.category === 'novel').map((b) => b.id);
-    // 入るところまで1つの段に詰める（小説の段1つには、小説が全部は入らない）
     const [a, b] = innerRange(ROOM);
     const row: string[] = [];
-    for (const id of novels) {
+    for (const id of books) {
       if (usedWidth(ROOM, [...row, id]) > b - a) break;
       row.push(id);
     }
-    const next = novels[row.length];
+    const next = books[row.length];
     expect(next).toBeDefined();
-    const full: RoomState = { levels: [[], row, []], floor: {}, trash: {} };
-    expect(freeWidth(ROOM, full, NOVEL_LEVEL)).toBeLessThan((bookOf(ROOM, next!)?.t ?? 0) + 0.015);
-    expect(canPlace(ROOM, full, next!, NOVEL_LEVEL)).toEqual({ ok: false, reason: 'full' });
-    expect(canPlace(ROOM, full, row[0]!, NOVEL_LEVEL)).toEqual({ ok: true });
+    const full: RoomState = { ...empty(), levels: [[], row, []] };
+    expect(freeWidth(ROOM, full, 1)).toBeLessThan(ROOM.shapes.book.w + 0.015);
+    expect(canPlace(ROOM, full, next!, { at: 'shelf', level: 1 })).toEqual({ ok: false, reason: 'full' });
+    expect(canPlace(ROOM, full, row[0]!, { at: 'shelf', level: 1 })).toEqual({ ok: true });
   });
 });
 
-describe('差し込む・床に置く・捨てる', () => {
+describe('しまう・取り出す・床に置く・捨てる', () => {
   it('差し込むと、後ろの本がずれて、空きは右端に残る', () => {
-    const [n1, n2, n3] = ROOM.books.filter((b) => b.category === 'novel').map((b) => b.id);
-    let s: RoomState = { levels: [[], [n1!, n2!], []], floor: {}, trash: {} };
+    const [n1, n2, n3] = books;
+    let s: RoomState = { ...empty(), levels: [[], [n1!, n2!], []] };
     s = placeOnFloor(ROOM, s, n3!, 5, 5);
-    s = insertBook(s, n3!, NOVEL_LEVEL, 1);
-    expect(s.levels[NOVEL_LEVEL]).toEqual([n1, n3, n2]);
+    s = insertBook(s, n3!, 1, 1);
+    expect(s.levels[1]).toEqual([n1, n3, n2]);
     expect(s.floor[n3!]).toBeUndefined();
-    const slots = slotsOf(ROOM, s.levels[NOVEL_LEVEL]!);
-    // 左端（手前）から隙間なく並ぶ
+    const slots = rowSlots(ROOM, s.levels[1]!);
     expect(slots[0]!.y1).toBeCloseTo(innerRange(ROOM)[1], 9);
     for (let i = 1; i < slots.length; i++) expect(slots[i]!.y1).toBeLessThan(slots[i - 1]!.y0);
   });
 
-  it('同じ段の中で並べ替えられる', () => {
-    const [n1, n2, n3] = ROOM.books.filter((b) => b.category === 'novel').map((b) => b.id);
-    const s: RoomState = { levels: [[], [n1!, n2!, n3!], []], floor: {}, trash: {} };
-    expect(insertBook(s, n1!, NOVEL_LEVEL, 2).levels[NOVEL_LEVEL]).toEqual([n2, n3, n1]);
-    expect(insertBook(s, n3!, NOVEL_LEVEL, 0).levels[NOVEL_LEVEL]).toEqual([n3, n1, n2]);
+  it('同じ段の中で並べ替えられる。ほかの段へも移せる', () => {
+    const [n1, n2, n3] = books;
+    const s: RoomState = { ...empty(), levels: [[], [n1!, n2!, n3!], []] };
+    expect(insertBook(s, n1!, 1, 2).levels[1]).toEqual([n2, n3, n1]);
+    expect(insertBook(s, n3!, 1, 0).levels[1]).toEqual([n3, n1, n2]);
+    const moved = insertBook(s, n2!, 2, 0);
+    expect(moved.levels).toEqual([[], [n1, n3], [n2]]);
   });
 
-  it('床に置くと、本棚やゴミ箱にめり込まないところへずれる', () => {
-    const s: RoomState = { levels: [[], [novel.id], []], floor: {}, trash: {} };
-    const a = placeOnFloor(ROOM, s, novel.id, 0.2, (ROOM.shelf.y0 + ROOM.shelf.y1) / 2);
-    expect(a.floor[novel.id]!.x).toBeGreaterThan(ROOM.shelf.depth);
-    expect(a.levels[NOVEL_LEVEL]).toEqual([]);
-    const b = placeOnFloor(ROOM, s, novel.id, ROOM.bin.x, ROOM.bin.y);
-    const p = b.floor[novel.id]!;
-    expect(Math.hypot(p.x - ROOM.bin.x, p.y - ROOM.bin.y)).toBeGreaterThan(ROOM.bin.r);
-    const c = placeOnFloor(ROOM, s, novel.id, -3, 99);
-    expect(c.floor[novel.id]!.x).toBeGreaterThan(0);
-    expect(c.floor[novel.id]!.y).toBeLessThan(ROOM.size.d);
+  it('しまってある物を取り出して、床に置ける（本棚からも、決まった置き場からも）', () => {
+    const [n1, n2] = books;
+    const [spot] = spotIds('mug');
+    let s: RoomState = { ...empty(), levels: [[n1!, n2!], [], []] };
+    s = putInSpot(s, mugs[0]!, spot!);
+    s = placeOnFloor(ROOM, s, n1!, 5, 5);
+    expect(s.levels[0]).toEqual([n2]);
+    expect(locate(s, n1!)).toMatchObject({ at: 'floor' });
+    s = placeOnFloor(ROOM, s, mugs[0]!, 6, 6);
+    expect(s.spots[spot!]).toBeUndefined();
+    expect(locate(s, mugs[0]!)).toMatchObject({ at: 'floor' });
   });
 
-  it('紙くずを捨てると消える。本は捨てられない', () => {
-    let s: RoomState = { levels: [[], [], []], floor: {}, trash: { trash1: { id: 'trash1', r: 0.2 } } };
-    s = placeOnFloor(ROOM, s, 'trash1', 5, 5);
-    s = placeOnFloor(ROOM, s, novel.id, 6, 6);
+  it('決まった置き場から、べつの空いている置き場へ移せる', () => {
+    const [a, b] = spotIds('cushion');
+    let s = putInSpot(empty(), cushions[0]!, a!);
+    s = putInSpot(s, cushions[0]!, b!);
+    expect(s.spots).toEqual({ [b!]: cushions[0] });
+    expect(locate(s, cushions[0]!)).toEqual({ at: 'spot', spot: b });
+  });
+
+  it('床に置くと、家具やゴミ箱にめり込まないところ（家具の前）へずれる', () => {
+    for (const id of [books[0]!, toys[0]!, cushions[0]!]) {
+      const r = Math.max(...[shapeOf(ROOM, id)!.w, shapeOf(ROOM, id)!.d, shapeOf(ROOM, id)!.h]) / 2;
+      for (const f of footprints(ROOM)) {
+        const s = placeOnFloor(ROOM, empty(), id, (f.x0 + f.x1) / 2, (f.y0 + f.y1) / 2);
+        const p = s.floor[id]!;
+        expect(onFreeFloor(p.x, p.y, r)).toBe(true);
+        if (f.push === 'x') expect(p.x).toBeGreaterThan(f.x1);
+        else expect(p.y).toBeGreaterThan(f.y1);
+      }
+      const b = placeOnFloor(ROOM, empty(), id, ROOM.bin.x, ROOM.bin.y).floor[id]!;
+      expect(Math.hypot(b.x - ROOM.bin.x, b.y - ROOM.bin.y)).toBeGreaterThan(ROOM.bin.r);
+      const c = placeOnFloor(ROOM, empty(), id, -3, 99).floor[id]!;
+      expect(c.x).toBeGreaterThan(0);
+      expect(c.y).toBeLessThan(ROOM.size.d);
+    }
+  });
+
+  it('ゴミ箱と壁のすきまより大きい物でも、ゴミ箱にめり込まない（壁ぞいに横へずれる）', () => {
+    const { bin } = ROOM;
+    for (const r of [0.2, 0.44, 0.5, 0.6]) {
+      for (let deg = 0; deg < 360; deg += 15) {
+        const a = (deg * Math.PI) / 180;
+        const p = clampToFloor(ROOM, bin.x + Math.cos(a) * 0.3, bin.y + Math.sin(a) * 0.3, r);
+        expect(Math.hypot(p.x - bin.x, p.y - bin.y), `${r} ${deg}`).toBeGreaterThan(bin.r + r);
+        expect(onFreeFloor(p.x, p.y, r), `${r} ${deg}`).toBe(true);
+      }
+    }
+  });
+
+  it('ゴミを捨てると消える。しまう物は捨てられない', () => {
+    let s = addTrash(ROOM, empty(), { id: 'trash1', kind: 'paper', r: 0.2, tint: 0 }, 5, 5);
+    s = placeOnFloor(ROOM, s, books[0]!, 6, 6);
     expect(isClean(s)).toBe(false);
     const t = throwAway(s, 'trash1');
     expect(locate(t, 'trash1')).toEqual({ at: 'gone' });
     expect(t.trash).toEqual({});
-    expect(throwAway(t, novel.id)).toBe(t);
-    expect(isClean(insertBook(t, novel.id, NOVEL_LEVEL, 0))).toBe(true);
+    expect(throwAway(t, books[0]!)).toBe(t);
+    expect(isClean(insertBook(t, books[0]!, 1, 0))).toBe(true);
   });
 
   it('最初の状態から全部片付けると、きれいになる', () => {
-    let s = initialState(ROOM, 11);
-    for (const id of Object.keys(s.floor)) {
-      if (s.trash[id]) {
-        s = throwAway(s, id);
-        continue;
+    for (const seed of [11, 12, 13]) {
+      let s = initialState(ROOM, seed);
+      for (const id of Object.keys(s.floor)) {
+        if (s.trash[id]) {
+          s = throwAway(s, id);
+          continue;
+        }
+        if (kindOf(ROOM, s, id) === 'book') {
+          const level = ROOM.bookshelf.levels.findIndex((_, i) => canPlace(ROOM, s, id, { at: 'shelf', level: i }).ok);
+          expect(level, id).toBeGreaterThanOrEqual(0);
+          s = insertBook(s, id, level, 0);
+          continue;
+        }
+        const spot = spotsOf(ROOM).find((sp) => canPlace(ROOM, s, id, { at: 'spot', spot: sp.id }).ok);
+        expect(spot, id).toBeDefined();
+        s = putInSpot(s, id, spot!.id);
       }
-      const level = ROOM.shelf.levels.findIndex((_, i) => canPlace(ROOM, s, id, i).ok);
-      expect(level, id).toBeGreaterThanOrEqual(0);
-      s = insertBook(s, id, level, 0);
+      expect(isClean(s)).toBe(true);
+      checkConsistent(s);
     }
-    expect(isClean(s)).toBe(true);
-    checkConsistent(s);
   });
 });

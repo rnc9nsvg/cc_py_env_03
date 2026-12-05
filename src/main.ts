@@ -1,33 +1,43 @@
 import './style.css';
 import { CONFIG } from './config';
-import { ROOM } from './data/room';
+import { ROOM, spotOf } from './data/room';
 import { installPointer } from './input/pointer';
 import { createRng, randomSeed } from './lib/rng';
-import { catPose, catTick, type CatConfig, type CatState } from './state/cat';
-import { bookOf, canPlace, initialState, insertBook, isClean, locate, placeOnFloor, slotsOf, throwAway } from './state/room';
-import type { RoomState } from './types';
+import { birdPose } from './state/bird';
+import { catPose } from './state/cat';
+import { addTrash, initialState, insertBook, isClean, kindOf, locate, placeOnFloor, putInSpot, storedPose, throwAway } from './state/room';
+import { visitTick, type Visit, type VisitConfig } from './state/visit';
+import type { Kind, RoomState, TrashKind } from './types';
 import { roomViewBox } from './view/layout';
 import { renderScene, type Anim } from './view/render';
-import { targetAt, type Target } from './view/targets';
+import { pickAt, targetAt, type Target } from './view/targets';
 
 const $ = <T extends Element>(sel: string) => document.querySelector(sel) as T;
 const svg = $<SVGSVGElement>('#room');
 const infoEl = $<HTMLElement>('#info');
 const toastEl = $<HTMLElement>('#toast');
 
-// URL：?seed=数字 で同じ散らかり方、?wait=秒 で猫が来るまでの時間を固定（確かめる用）
+// URL：?seed=数字 で同じ散らかり方、?wait=秒 で散らかしに来るまでの時間、?who=cat か bird で来る動物を決める（確かめる用）
 const url = new URL(window.location.href);
 const seedParam = Number(url.searchParams.get('seed'));
 const seed = Number.isInteger(seedParam) && seedParam > 0 ? seedParam : randomSeed();
 url.searchParams.set('seed', String(seed));
 window.history.replaceState(null, '', url);
 const waitParam = Number(url.searchParams.get('wait'));
-const catCfg: CatConfig = { ...CONFIG.cat, waitSec: waitParam > 0 ? [waitParam, waitParam] : CONFIG.cat.waitSec };
+const whoParam = url.searchParams.get('who');
+const visitCfg: VisitConfig = {
+  waitSec: waitParam > 0 ? [waitParam, waitParam] : CONFIG.visit.waitSec,
+  birdChance: CONFIG.visit.birdChance,
+  cat: CONFIG.cat,
+  bird: CONFIG.bird,
+  ...(whoParam === 'cat' || whoParam === 'bird' ? { who: whoParam } : {}),
+};
 $<HTMLElement>('#seed').textContent = String(seed);
 
 let state: RoomState = initialState(ROOM, seed);
-let cat: CatState = { mode: 'rest' };
-const catRng = createRng(seed ^ 0x5bd1e995);
+let visit: Visit = { mode: 'rest' };
+let birdVisits = 0;
+const visitRng = createRng(seed ^ 0x5bd1e995);
 const anims = new Map<string, Anim>();
 const doneSteps = new Set<string>();
 let drag: { id: string; X: number; Y: number; target: Target } | null = null;
@@ -45,18 +55,24 @@ function toast(text: string): void {
   toastEl.dataset.t = String(window.setTimeout(() => toastEl.classList.remove('on'), CONFIG.feel.toastMs));
 }
 
-function catName(id: string): string {
-  return ROOM.categories.find((c) => c.id === id)?.name ?? id;
-}
+const KIND_NAME: Record<Kind, string> = { book: '本', toy: 'おもちゃ', mug: 'マグ', cushion: 'クッション' };
+const HINT: Record<Kind, string> = {
+  book: '本：本棚のどの段でも',
+  toy: 'おもちゃ：おもちゃ棚の空いているマスへ',
+  mug: 'マグ：窓の右の棚へ',
+  cushion: 'クッション：ソファの空いている席へ',
+};
+const TRASH_NAME: Record<TrashKind, string> = { paper: '紙くず', twig: '小枝', leaf: '葉っぱ' };
 
 /** 選んでいる・つまんでいる物の説明（画面の下） */
 function renderInfo(): void {
   const id = drag?.id ?? selected;
-  let text = '物をつまんで、あるべき場所へ。紙くずはゴミ箱へ';
-  if (id && state.trash[id]) text = '紙くず：ゴミ箱へ';
-  else if (id) {
-    const b = bookOf(ROOM, id);
-    if (b) text = `${catName(b.category)}：同じマークの札の段へ`;
+  let text = '物をつまんで、あるべき場所へ。ゴミはゴミ箱へ';
+  if (id) {
+    const k = kindOf(ROOM, state, id);
+    const t = state.trash[id];
+    if (t) text = `${TRASH_NAME[t.kind]}：ゴミ箱へ`;
+    else if (k && k !== 'trash') text = HINT[k];
   }
   if (infoEl.textContent !== text) infoEl.textContent = text;
 }
@@ -80,21 +96,27 @@ function floorTurn(id: string): boolean {
   return l.at === 'floor' ? l.pos.turn : false;
 }
 
+/** しまえなかったときの、短いひとこと */
+function whyText(t: Target): string | null {
+  if ((t.kind !== 'level' && t.kind !== 'spot') || t.ok) return null;
+  if (t.why === 'full') return 'この段はいっぱい';
+  if (t.why === 'taken') return 'ここはもう入ってる';
+  if (t.kind === 'level') return 'ここは本の段';
+  const sp = spotOf(ROOM, t.spot);
+  return sp ? `ここは${KIND_NAME[sp.kind]}の場所` : null;
+}
+
 function drop(id: string, t: Target): void {
   selected = null;
-  if (t.kind === 'level') {
+  if (t.kind === 'level' || t.kind === 'spot') {
     if (t.ok) {
-      setState(insertBook(state, id, t.level, t.index));
+      setState(t.kind === 'level' ? insertBook(state, id, t.level, t.index) : putInSpot(state, id, t.spot));
       settle(id);
       return;
     }
-    // 入らない段で離したら、その段の前の床に落ちる
-    const c = canPlace(ROOM, state, id, t.level);
-    const lv = ROOM.shelf.levels[t.level];
-    if (!c.ok && lv) {
-      if (c.reason === 'category' || c.reason === 'tooTall') toast(`ここは${catName(lv.category)}の段`);
-      else if (c.reason === 'full') toast('この段はいっぱい');
-    }
+    // しまえない所で離したら、その前の床に落ちる
+    const msg = whyText(t);
+    if (msg) toast(msg);
     setState(placeOnFloor(ROOM, state, id, t.below.x, t.below.y, floorTurn(id)));
     settle(id);
     return;
@@ -114,6 +136,7 @@ installPointer(svg, {
     selected = id;
     dirty = true;
   },
+  pickAt: (X, Y, tol) => pickAt(ROOM, state, X, Y, tol),
   targetAt: (id, X, Y, snap) => targetAt(ROOM, state, id, X, Y, snap),
   dragMove: (id, X, Y, target) => {
     drag = { id, X, Y, target };
@@ -126,42 +149,55 @@ installPointer(svg, {
   drop,
 });
 
-/** 猫の計画のうち、時間が来た分の本を落とす */
-function runCatSteps(now: number): void {
-  if (cat.mode !== 'mess') return;
-  const plan = cat.plan;
-  for (const st of plan.steps) {
-    const key = `${plan.start}:${st.id}`;
-    if (st.at > now || doneSteps.has(key)) continue;
-    doneSteps.add(key);
-    const l = locate(state, st.id);
-    // もうその段に無い本や、つまんでいる本は落とさない
-    if (l.at !== 'shelf' || l.level !== st.level || drag?.id === st.id) continue;
-    const lv = ROOM.shelf.levels[st.level];
-    const b = bookOf(ROOM, st.id);
-    const slot = slotsOf(ROOM, state.levels[st.level] ?? []).find((sl) => sl.id === st.id);
-    if (!lv || !b || !slot) continue;
-    const from = [ROOM.shelf.depth - 0.06 - b.depth, slot.y0, lv.z] as const;
-    if (selected === st.id) selected = null;
-    setState(placeOnFloor(ROOM, state, st.id, st.to.x, st.to.y, st.to.turn));
-    anims.set(st.id, { kind: 'fall', from, start: now, dur: CONFIG.feel.fallMs });
+/** 猫・鳥の計画のうち、時間が来た分を進める（物を落とす・ゴミを置く） */
+function runVisitSteps(now: number): void {
+  if (visit.mode === 'cat') {
+    const plan = visit.plan;
+    for (const st of plan.steps) {
+      const key = `cat${plan.start}:${st.id}`;
+      if (st.at > now || doneSteps.has(key)) continue;
+      doneSteps.add(key);
+      const l = locate(state, st.id);
+      // もうそこに無い物や、つまんでいる物は落とさない
+      const same = st.from.at === 'shelf' ? l.at === 'shelf' && l.level === st.from.level : l.at === 'spot' && l.spot === st.from.spot;
+      if (!same || drag?.id === st.id) continue;
+      const from = storedPose(ROOM, state, st.id);
+      if (!from) continue;
+      if (selected === st.id) selected = null;
+      setState(placeOnFloor(ROOM, state, st.id, st.to.x, st.to.y, st.to.turn));
+      anims.set(st.id, { kind: 'fall', from, start: now, dur: CONFIG.feel.fallMs });
+    }
+  }
+  if (visit.mode === 'bird') {
+    const plan = visit.plan;
+    for (const st of plan.steps) {
+      const key = `bird${plan.start}:${st.trash.id}`;
+      if (st.at > now || doneSteps.has(key)) continue;
+      doneSteps.add(key);
+      const b = birdPose(plan, st.at);
+      setState(addTrash(ROOM, state, st.trash, st.to.x, st.to.y, st.to.turn));
+      anims.set(st.trash.id, { kind: 'fall', from: { x: b.x, y: b.y, z: b.z, face: 'y', lying: false }, start: now, dur: CONFIG.feel.fallMs });
+    }
   }
 }
 
 function frame(now: number): void {
-  const r = catTick(ROOM, state, cat, now, catRng, catCfg, drag?.id ?? null);
-  if (r.cat !== cat) dirty = true;
-  cat = r.cat;
-  runCatSteps(now);
+  const r = visitTick(ROOM, state, visit, now, visitRng, visitCfg, drag?.id ?? null, `bird${birdVisits + 1}`);
+  if (r.started?.mode === 'bird') birdVisits++;
+  if (r.visit !== visit) dirty = true;
+  visit = r.visit;
+  runVisitSteps(now);
 
   for (const [id, a] of anims) if (now > a.start + a.dur) anims.delete(id);
   const sparkling = cleanAt !== null && now - cleanAt < 1500;
-  if (dirty || anims.size > 0 || cat.mode === 'mess' || sparkling) {
+  const moving = visit.mode === 'cat' || visit.mode === 'bird';
+  if (dirty || anims.size > 0 || moving || sparkling) {
     svg.innerHTML = renderScene(ROOM, state, {
       now,
       drag,
       selected,
-      cat: catPose(ROOM, cat, now, catCfg),
+      cat: catPose(ROOM, visit.mode === 'cat' ? visit.plan : null, now, CONFIG.cat),
+      bird: visit.mode === 'bird' ? birdPose(visit.plan, now) : null,
       anims,
       cleanAt,
     });

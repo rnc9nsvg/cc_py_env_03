@@ -1,96 +1,104 @@
 {
   "_comment": "部屋の定義。長さの単位は「マス」（1マス＝床板1枚の幅）。x は右の壁ぞい、y は左の壁ぞい、z は高さ",
-  "size": {
-    "w": 10,
-    "d": 10,
-    "h": 5.6
+  "size": {"w": 10, "d": 10, "h": 5.6},
+  "_comment_shapes": "shapes は物の形と大きさ。kind はしまう場所の種類。w は横幅（しまったときに並ぶ向き）、d は奥行き、h は高さ（しまったとき）",
+  "shapes": {
+    "book": {"kind": "book", "w": 0.38, "d": 0.7, "h": 1.0},
+    "ball": {"kind": "toy", "w": 0.54, "d": 0.54, "h": 0.54},
+    "block": {"kind": "toy", "w": 0.5, "d": 0.5, "h": 0.5},
+    "car": {"kind": "toy", "w": 0.7, "d": 0.38, "h": 0.36},
+    "mug": {"kind": "mug", "w": 0.42, "d": 0.42, "h": 0.48},
+    "cushion": {"kind": "cushion", "w": 0.72, "d": 0.26, "h": 0.72}
   },
-  "categories": [
-    {
-      "id": "novel",
-      "name": "小説",
-      "mark": "dot"
-    },
-    {
-      "id": "zukan",
-      "name": "図鑑",
-      "mark": "leaf"
-    }
-  ],
-  "shelf": {
-    "_comment": "左の壁ぞいの本棚。levels は下の段から順に。z は段の床（棚板の上の面）の高さ、h は入る高さ",
+  "bookshelf": {
+    "_comment": "左の壁ぞいの本棚。levels は下の段から順に。z は段の床（棚板の上の面）の高さ、h は入る高さ。本はどの段に入れてもいい",
     "y0": 1.0,
     "y1": 5.6,
     "depth": 1.1,
     "height": 4.55,
     "side": 0.12,
     "board": 0.12,
-    "levels": [
-      {
-        "category": "zukan",
-        "z": 0.12,
-        "h": 1.6
-      },
-      {
-        "category": "novel",
-        "z": 1.86,
-        "h": 1.2
-      },
-      {
-        "category": "novel",
-        "z": 3.2,
-        "h": 1.2
-      }
-    ]
+    "levels": [{"z": 0.12, "h": 1.3}, {"z": 1.6, "h": 1.3}, {"z": 3.08, "h": 1.3}]
   },
-  "bin": {
-    "x": 8.6,
-    "y": 8.6,
-    "r": 0.55,
-    "h": 1.1
+  "toyShelf": {
+    "_comment": "右の壁ぞいのおもちゃ棚。cols × rows のマスに、おもちゃを1個ずつ",
+    "x0": 1.3,
+    "x1": 4.3,
+    "depth": 0.95,
+    "height": 2.15,
+    "side": 0.1,
+    "board": 0.1,
+    "back": 0.06,
+    "cols": 3,
+    "rows": 2
   },
-  "rug": {
-    "x0": 3.2,
-    "y0": 4.0,
-    "x1": 7.4,
-    "y1": 8.0
+  "mugShelf": {
+    "_comment": "窓の右の、壁にかけた2枚板の棚。z は下の板の高さ、gap は下の板と上の板のあいだ。下の板の spots か所にマグを置く",
+    "x0": 7.3,
+    "x1": 9.5,
+    "depth": 0.6,
+    "z": 2.3,
+    "board": 0.08,
+    "gap": 0.75,
+    "spots": 4
   },
-  "window": {
-    "x0": 4.7,
-    "x1": 6.9,
-    "z0": 2.2,
-    "z1": 4.6
+  "sofa": {
+    "_comment": "左の壁ぞいのソファ。back は背もたれの厚み、arm はひじかけの幅。seats 席にクッションを1個ずつ",
+    "y0": 6.3,
+    "y1": 9.4,
+    "depth": 1.45,
+    "seatZ": 0.7,
+    "back": 0.36,
+    "backH": 1.55,
+    "arm": 0.3,
+    "armH": 1.0,
+    "seats": 3
   },
-  "catRest": {
-    "x": 6.8,
-    "y": 6.4
-  },
+  "bin": {"x": 8.6, "y": 8.6, "r": 0.55, "h": 1.1},
+  "rug": {"x0": 3.2, "y0": 4.0, "x1": 7.4, "y1": 8.0},
+  "window": {"x0": 4.7, "x1": 6.9, "z0": 2.2, "z1": 4.6},
+  "catRest": {"x": 6.8, "y": 6.4},
   "start": {
-    "floorBooks": 7,
-    "trash": 4
+    "_comment": "部屋を開いたときに床に散らかっている数",
+    "book": 5,
+    "toy": 2,
+    "mug": 1,
+    "cushion": 1,
+    "trash": 3
   },
-  "books": [
-    { "id": "n01", "category": "novel", "t": 0.24, "h": 0.95, "depth": 0.65, "color": "#c0504d" },
-    { "id": "n02", "category": "novel", "t": 0.3, "h": 1.05, "depth": 0.65, "color": "#4f81bd" },
-    { "id": "n03", "category": "novel", "t": 0.26, "h": 0.98, "depth": 0.65, "color": "#e8c35a" },
-    { "id": "n04", "category": "novel", "t": 0.34, "h": 1.08, "depth": 0.65, "color": "#7aa36b" },
-    { "id": "n05", "category": "novel", "t": 0.22, "h": 0.92, "depth": 0.65, "color": "#8064a2" },
-    { "id": "n06", "category": "novel", "t": 0.28, "h": 1.0, "depth": 0.65, "color": "#d98c4a" },
-    { "id": "n07", "category": "novel", "t": 0.32, "h": 1.06, "depth": 0.65, "color": "#4bacc6" },
-    { "id": "n08", "category": "novel", "t": 0.25, "h": 0.96, "depth": 0.65, "color": "#9bbb59" },
-    { "id": "n09", "category": "novel", "t": 0.29, "h": 1.02, "depth": 0.65, "color": "#7f7f7f" },
-    { "id": "n10", "category": "novel", "t": 0.23, "h": 0.94, "depth": 0.65, "color": "#e07a8f" },
-    { "id": "n11", "category": "novel", "t": 0.31, "h": 1.07, "depth": 0.65, "color": "#5a7fa8" },
-    { "id": "n12", "category": "novel", "t": 0.27, "h": 0.99, "depth": 0.65, "color": "#b5884a" },
-    { "id": "n13", "category": "novel", "t": 0.33, "h": 1.04, "depth": 0.65, "color": "#c0504d" },
-    { "id": "n14", "category": "novel", "t": 0.26, "h": 0.97, "depth": 0.65, "color": "#4bacc6" },
-    { "id": "n15", "category": "novel", "t": 0.24, "h": 0.93, "depth": 0.65, "color": "#e8c35a" },
-    { "id": "n16", "category": "novel", "t": 0.3, "h": 1.03, "depth": 0.65, "color": "#7aa36b" },
-    { "id": "z01", "category": "zukan", "t": 0.48, "h": 1.4, "depth": 0.9, "color": "#2f6b4f" },
-    { "id": "z02", "category": "zukan", "t": 0.55, "h": 1.48, "depth": 0.9, "color": "#1f4e79" },
-    { "id": "z03", "category": "zukan", "t": 0.5, "h": 1.36, "depth": 0.9, "color": "#8b3a2f" },
-    { "id": "z04", "category": "zukan", "t": 0.45, "h": 1.44, "depth": 0.9, "color": "#6b4c9a" },
-    { "id": "z05", "category": "zukan", "t": 0.52, "h": 1.5, "depth": 0.9, "color": "#b07d2b" },
-    { "id": "z06", "category": "zukan", "t": 0.47, "h": 1.38, "depth": 0.9, "color": "#2c7a7b" }
+  "items": [
+    {"id": "b01", "shape": "book", "color": "#c0504d"},
+    {"id": "b02", "shape": "book", "color": "#4f81bd"},
+    {"id": "b03", "shape": "book", "color": "#e8c35a"},
+    {"id": "b04", "shape": "book", "color": "#7aa36b"},
+    {"id": "b05", "shape": "book", "color": "#8064a2"},
+    {"id": "b06", "shape": "book", "color": "#d98c4a"},
+    {"id": "b07", "shape": "book", "color": "#4bacc6"},
+    {"id": "b08", "shape": "book", "color": "#9bbb59"},
+    {"id": "b09", "shape": "book", "color": "#7f7f7f"},
+    {"id": "b10", "shape": "book", "color": "#e07a8f"},
+    {"id": "b11", "shape": "book", "color": "#5a7fa8"},
+    {"id": "b12", "shape": "book", "color": "#b5884a"},
+    {"id": "b13", "shape": "book", "color": "#2f6b4f"},
+    {"id": "b14", "shape": "book", "color": "#1f4e79"},
+    {"id": "b15", "shape": "book", "color": "#8b3a2f"},
+    {"id": "b16", "shape": "book", "color": "#6b4c9a"},
+    {"id": "b17", "shape": "book", "color": "#b07d2b"},
+    {"id": "b18", "shape": "book", "color": "#2c7a7b"},
+    {"id": "b19", "shape": "book", "color": "#c0504d"},
+    {"id": "b20", "shape": "book", "color": "#4bacc6"},
+    {"id": "b21", "shape": "book", "color": "#e8c35a"},
+    {"id": "b22", "shape": "book", "color": "#7aa36b"},
+    {"id": "ball1", "shape": "ball", "color": "#e0554d"},
+    {"id": "ball2", "shape": "ball", "color": "#4a86c5"},
+    {"id": "block1", "shape": "block", "color": "#e8c35a"},
+    {"id": "block2", "shape": "block", "color": "#6aa364"},
+    {"id": "car1", "shape": "car", "color": "#e88a3a"},
+    {"id": "mug1", "shape": "mug", "color": "#f4f1ea"},
+    {"id": "mug2", "shape": "mug", "color": "#5aa9a3"},
+    {"id": "mug3", "shape": "mug", "color": "#d97f6a"},
+    {"id": "cushion1", "shape": "cushion", "color": "#f2a7a0"},
+    {"id": "cushion2", "shape": "cushion", "color": "#f0cf6b"},
+    {"id": "cushion3", "shape": "cushion", "color": "#9fd0c0"}
   ]
 }

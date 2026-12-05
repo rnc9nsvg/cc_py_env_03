@@ -1,0 +1,176 @@
+import { CONFIG } from '../config';
+import { extentOf, trashExtent } from '../state/room';
+import type { ItemDef, Pose, RoomDef, TrashDef } from '../types';
+import { ball, box, cylinder, flatCircle, ghostBox, rectX, rectY, shade, xy } from './iso-svg';
+
+/** 物（本・おもちゃ・マグ・クッション）とゴミの形を、SVG の文字列にする */
+
+const PAGE = '#f7f1e3';
+const PAPER = '#f6f3ec';
+
+/** 置き方に合わせた箱の左奥下の角と大きさ */
+function corner(room: RoomDef, it: ItemDef, pose: Pose) {
+  const [dx, dy, dz] = extentOf(room.shapes[it.shape], pose);
+  return { x0: pose.x - dx / 2, y0: pose.y - dy / 2, z0: pose.z, dx, dy, dz };
+}
+
+function book(room: RoomDef, it: ItemDef, pose: Pose): string {
+  const { x0, y0, z0, dx, dy, dz } = corner(room, it, pose);
+  let s = box(x0, y0, z0, dx, dy, dz, it.color);
+  if (!pose.lying) {
+    // 背の帯（上と下に1本ずつ）
+    const band = 'rgba(255,255,255,.55)';
+    for (const [a, b] of [
+      [0.76, 0.81],
+      [0.16, 0.2],
+    ] as const) {
+      s +=
+        pose.face === 'x'
+          ? rectX(x0 + dx, y0 + 0.05, y0 + dy - 0.05, z0 + dz * a, z0 + dz * b, band)
+          : rectY(y0 + dy, x0 + 0.05, x0 + dx - 0.05, z0 + dz * a, z0 + dz * b, band);
+    }
+  } else {
+    // 寝かせた本は、横にページの白い帯
+    s +=
+      pose.face === 'y'
+        ? rectY(y0 + dy, x0 + 0.05, x0 + dx - 0.08, z0 + 0.05, z0 + dz - 0.05, PAGE)
+        : rectX(x0 + dx, y0 + 0.05, y0 + dy - 0.08, z0 + 0.05, z0 + dz - 0.05, PAGE);
+  }
+  return s;
+}
+
+function sphere(x: number, y: number, z: number, r: number, color: string): string {
+  const S = CONFIG.view.unitPx;
+  const [X, Y] = xy(x, y, z + r);
+  const R = Math.round(r * S * 10) / 10;
+  return (
+    `<circle cx="${X}" cy="${Y}" r="${R}" fill="${color}" stroke="${shade(color, -0.25)}" stroke-width="1"/>` +
+    `<path d="M${X - R} ${Y} Q${X} ${Y + R * 0.7} ${X + R} ${Y}" stroke="#fff" stroke-width="${(R * 0.22).toFixed(1)}" fill="none" opacity=".8"/>` +
+    `<circle cx="${(X - R * 0.35).toFixed(1)}" cy="${(Y - R * 0.4).toFixed(1)}" r="${(R * 0.22).toFixed(1)}" fill="#fff" opacity=".55"/>`
+  );
+}
+
+function block(room: RoomDef, it: ItemDef, pose: Pose): string {
+  const { x0, y0, z0, dx, dy, dz } = corner(room, it, pose);
+  const Z = z0 + dz;
+  const k = 0.12;
+  return (
+    box(x0, y0, z0, dx, dy, dz, it.color) +
+    `<polygon points="${[
+      [x0 + k, y0 + k],
+      [x0 + dx - k, y0 + k],
+      [x0 + dx - k, y0 + dy - k],
+      [x0 + k, y0 + dy - k],
+    ]
+      .map(([a, b]) => xy(a as number, b as number, Z).join(','))
+      .join(' ')}" fill="${shade(it.color, 0.45)}"/>`
+  );
+}
+
+function car(room: RoomDef, it: ItemDef, pose: Pose): string {
+  const { x0, y0, z0, dx, dy, dz } = corner(room, it, pose);
+  const alongX = pose.face === 'y';
+  const wheel = '#3d3a38';
+  const wr = 0.13;
+  const lift = 0.08;
+  let s = '';
+  // タイヤ（車体の下）
+  for (const a of [0.18, 0.82]) {
+    for (const b of [0, 1]) {
+      const [wx, wy] = alongX ? [x0 + dx * a - wr / 2, y0 + b * (dy - 0.06)] : [x0 + b * (dx - 0.06), y0 + dy * a - wr / 2];
+      s += box(wx, wy, z0, alongX ? wr : 0.06, alongX ? 0.06 : wr, wr, wheel);
+    }
+  }
+  const bodyH = (dz - lift) * 0.5;
+  s += box(x0, y0, z0 + lift, dx, dy, bodyH, it.color);
+  // 屋根（車体の真ん中より少し後ろ）
+  const [cx, cy, cdx, cdy] = alongX ? [x0 + dx * 0.3, y0 + 0.04, dx * 0.45, dy - 0.08] : [x0 + 0.04, y0 + dy * 0.3, dx - 0.08, dy * 0.45];
+  const cz = z0 + lift + bodyH;
+  s += box(cx, cy, cz, cdx, cdy, dz - lift - bodyH, shade(it.color, 0.15));
+  const glass = '#cfe6f0';
+  s += alongX
+    ? rectY(cy + cdy, cx + 0.05, cx + cdx - 0.05, cz + 0.03, z0 + dz - 0.04, glass)
+    : rectX(cx + cdx, cy + 0.05, cy + cdy - 0.05, cz + 0.03, z0 + dz - 0.04, glass);
+  return s;
+}
+
+function mug(room: RoomDef, it: ItemDef, pose: Pose): string {
+  const sh = room.shapes[it.shape];
+  const r = (sh.w / 2) * 0.9;
+  const { x, y, z } = pose;
+  // 取っ手は手前の右か左（見える側）
+  const handle =
+    pose.face === 'y'
+      ? box(x + r - 0.02, y - 0.03, z + sh.h * 0.22, 0.12, 0.06, sh.h * 0.55, shade(it.color, -0.08))
+      : box(x - 0.03, y + r - 0.02, z + sh.h * 0.22, 0.06, 0.12, sh.h * 0.55, shade(it.color, -0.08));
+  return (
+    cylinder(x, y, z, r, sh.h, it.color, shade(it.color, 0.15), `stroke="${shade(it.color, -0.3)}" stroke-width=".8"`) +
+    flatCircle(x, y, z + sh.h, r * 0.78, shade(it.color, -0.35)) +
+    handle
+  );
+}
+
+function cushion(room: RoomDef, it: ItemDef, pose: Pose): string {
+  const { x0, y0, z0, dx, dy, dz } = corner(room, it, pose);
+  const S = CONFIG.view.unitPx;
+  // ボタン：立てているときは前の面、寝かせているときは上の面の真ん中
+  const [bx, by] = pose.lying
+    ? xy(x0 + dx / 2, y0 + dy / 2, z0 + dz)
+    : pose.face === 'x'
+      ? xy(x0 + dx, y0 + dy / 2, z0 + dz / 2)
+      : xy(x0 + dx / 2, y0 + dy, z0 + dz / 2);
+  return box(x0, y0, z0, dx, dy, dz, it.color) + `<circle cx="${bx}" cy="${by}" r="${(0.05 * S).toFixed(1)}" fill="${shade(it.color, -0.3)}"/>`;
+}
+
+/** 物を描く。pose の (x, y, z) は底の真ん中 */
+export function itemSvg(room: RoomDef, it: ItemDef, pose: Pose): string {
+  switch (it.shape) {
+    case 'book':
+      return book(room, it, pose);
+    case 'ball':
+      return sphere(pose.x, pose.y, pose.z, room.shapes.ball.w / 2, it.color);
+    case 'block':
+      return block(room, it, pose);
+    case 'car':
+      return car(room, it, pose);
+    case 'mug':
+      return mug(room, it, pose);
+    case 'cushion':
+      return cushion(room, it, pose);
+  }
+}
+
+/** 点線の箱（物を差し込む・置く場所） */
+export function ghostItem(room: RoomDef, it: ItemDef, pose: Pose): string {
+  const { x0, y0, z0, dx, dy, dz } = corner(room, it, pose);
+  return ghostBox(x0, y0, z0, dx, dy, dz, 'ghost');
+}
+
+const LEAF = ['#8cb35a', '#b8c45a', '#e0a040', '#d9774a'];
+
+/** ゴミ（紙くず・小枝・葉っぱ）。(x, y, z) は底の真ん中 */
+export function trashSvg(t: TrashDef, x: number, y: number, z: number, turn: boolean): string {
+  if (t.kind === 'paper') return ball(x, y, z, t.r, PAPER);
+  const [dx, dy, dz] = trashExtent(t, turn);
+  if (t.kind === 'twig') {
+    const c = shade('#8a6a45', (t.tint - 0.5) * 0.3);
+    const L = t.r * 2;
+    // 細い枝と、横に出た小さな枝
+    return (
+      box(x - dx / 2, y - dy / 2, z, dx, dy, dz, c) +
+      (turn ? box(x - 0.03, y - L * 0.1, z + 0.02, 0.24, 0.07, 0.06, c) : box(x + L * 0.05, y - 0.03, z + 0.02, 0.07, 0.24, 0.06, c))
+    );
+  }
+  // 葉っぱ：床に寝た、先のとがった形と葉脈
+  const color = LEAF[Math.min(LEAF.length - 1, Math.floor(t.tint * LEAF.length))] as string;
+  const L = t.r;
+  const W = (turn ? dx : dy) / 2;
+  const zz = z + 0.02;
+  const P = (u: number, v: number) => (turn ? xy(x + v, y + u, zz) : xy(x + u, y + v, zz));
+  // 2次ベジェの制御点は、ふくらみの2倍の位置に置く
+  const [a, b, c, d] = [P(-L, 0), P(0, W * 2), P(L, 0), P(0, -W * 2)];
+  return (
+    `<path d="M${a[0]} ${a[1]} Q${b[0]} ${b[1]} ${c[0]} ${c[1]} Q${d[0]} ${d[1]} ${a[0]} ${a[1]} Z" fill="${color}" stroke="${shade(color, -0.3)}" stroke-width="1"/>` +
+    `<line x1="${a[0]}" y1="${a[1]}" x2="${c[0]}" y2="${c[1]}" stroke="${shade(color, -0.3)}" stroke-width="1"/>`
+  );
+}
