@@ -1,6 +1,7 @@
+import { CONFIG } from '../config';
 import { BOOK_GAP, CAT_H, footprints, innerRange, itemOf, KINDS, shapeOf, spotOf, spotsOf } from '../data/room';
-import { createRng, shuffle } from '../lib/rng';
-import type { Dest, FloorPos, Kind, Loc, Pose, RoomDef, RoomState, ShapeDef, TrashDef } from '../types';
+import { createRng, randInt, shuffle } from '../lib/rng';
+import type { Dest, FloorPos, Kind, Loc, Pose, RoomDef, RoomState, ShapeDef, TrashDef, TrashKind } from '../types';
 
 export { BOOK_GAP, innerRange };
 
@@ -89,17 +90,22 @@ export function messCount(s: RoomState): number {
   return Object.keys(s.floor).length;
 }
 
-function without(s: RoomState, id: string): RoomState {
+/**
+ * id の物を、いまある場所から抜く（どこにも置かない）。床の山から抜いたら、上に乗っていた物は下に落ちる。
+ * ドラッグしているあいだの見た目にも使う
+ */
+export function liftOut(room: RoomDef, s: RoomState, id: string): RoomState {
   const floor = { ...s.floor };
   delete floor[id];
   const spots: Record<string, string> = {};
   for (const [k, v] of Object.entries(s.spots)) if (v !== id) spots[k] = v;
-  return { levels: s.levels.map((ids) => ids.filter((x) => x !== id)), spots, floor, trash: s.trash };
+  const next = { levels: s.levels.map((ids) => ids.filter((x) => x !== id)), spots, floor, trash: s.trash };
+  return id in s.floor ? settleFloor(room, next) : next;
 }
 
 /** 本を段の index 番目に差し込む（同じ段の中での並べ替えもこれ）。入るかどうかは canPlace で先に確かめる */
-export function insertBook(s: RoomState, id: string, level: number, index: number): RoomState {
-  const next = without(s, id);
+export function insertBook(room: RoomDef, s: RoomState, id: string, level: number, index: number): RoomState {
+  const next = liftOut(room, s, id);
   const row = next.levels[level];
   if (!row) return s;
   row.splice(Math.max(0, Math.min(index, row.length)), 0, id);
@@ -107,8 +113,8 @@ export function insertBook(s: RoomState, id: string, level: number, index: numbe
 }
 
 /** 決まった置き場に置く。入るかどうかは canPlace で先に確かめる */
-export function putInSpot(s: RoomState, id: string, spot: string): RoomState {
-  const next = without(s, id);
+export function putInSpot(room: RoomDef, s: RoomState, id: string, spot: string): RoomState {
+  const next = liftOut(room, s, id);
   next.spots[spot] = id;
   return next;
 }
@@ -131,11 +137,23 @@ export function extentOf(sh: ShapeDef, pose: Pick<Pose, 'face' | 'lying'>): [num
   return pose.face === 'y' ? [along, deep, tall] : [deep, along, tall];
 }
 
+/** ゴミの、長い辺と直角の向きの幅と、高さ（紙くず・空き缶は丸いので別） */
+const TRASH_CROSS: Record<Exclude<TrashKind, 'paper' | 'can'>, [number, number]> = {
+  twig: [0.13, 0.1],
+  leaf: [0.36, 0.04],
+  bottle: [0.22, 0.22],
+  snack: [0.36, 0.1],
+};
+
+/** 空き缶の高さ（立てて置く） */
+export const CAN_H = 0.32;
+
 /** ゴミの x・y・z 方向の大きさ */
 export function trashExtent(t: TrashDef, turn: boolean): [number, number, number] {
   const L = t.r * 2;
   if (t.kind === 'paper') return [L, L, L];
-  const [w, h] = t.kind === 'twig' ? [0.13, 0.1] : [0.36, 0.04];
+  if (t.kind === 'can') return [L, L, CAN_H];
+  const [w, h] = TRASH_CROSS[t.kind];
   return turn ? [w, L, h] : [L, w, h];
 }
 
@@ -158,7 +176,7 @@ export function storedPose(room: RoomDef, s: RoomState, id: string): Pose | null
 
 export function floorPose(room: RoomDef, id: string, p: FloorPos): Pose {
   const sh = shapeOf(room, id);
-  return { x: p.x, y: p.y, z: 0, face: p.turn ? 'x' : 'y', lying: sh ? liesFlat(sh) : false };
+  return { x: p.x, y: p.y, z: p.z, face: p.turn ? 'x' : 'y', lying: sh ? liesFlat(sh) : false };
 }
 
 export interface Box {
@@ -174,15 +192,62 @@ export function boxAt(x: number, y: number, z: number, [dx, dy, dz]: readonly [n
   return { x0: x - dx / 2, y0: y - dy / 2, z0: z, x1: x + dx / 2, y1: y + dy / 2, z1: z + dz };
 }
 
+/** 床の p の位置に置いたときの、物（ゴミも）の箱 */
+function floorBoxAt(room: RoomDef, s: RoomState, id: string, p: FloorPos): Box | null {
+  const t = s.trash[id];
+  if (t) return boxAt(p.x, p.y, p.z, trashExtent(t, p.turn));
+  const sh = shapeOf(room, id);
+  return sh ? boxAt(p.x, p.y, p.z, extentOf(sh, floorPose(room, id, p))) : null;
+}
+
 /** 物が占めている箱（しまってある物も、床の物も。捨てた物は null） */
 export function boxOf(room: RoomDef, s: RoomState, id: string): Box | null {
   const p = s.floor[id];
-  const t = s.trash[id];
-  if (p && t) return boxAt(p.x, p.y, 0, trashExtent(t, p.turn));
+  if (p) return floorBoxAt(room, s, id, p);
   const sh = shapeOf(room, id);
   if (!sh) return null;
-  const pose = p ? floorPose(room, id, p) : storedPose(room, s, id);
+  const pose = storedPose(room, s, id);
   return pose ? boxAt(pose.x, pose.y, pose.z, extentOf(sh, pose)) : null;
+}
+
+/** 床の上で、これより広く重なっていたら上に乗る（角がかすっただけなら乗らない）（マス） */
+const STACK_OVERLAP = 0.04;
+
+/**
+ * 床の (x, y) に id の物を置いたら、どの高さに乗るか。下に重なる床の物のうち、いちばん上の面の高さ（なければ 0）。
+ * id の物そのものは数えない
+ */
+export function restHeight(room: RoomDef, s: RoomState, id: string, x: number, y: number, turn: boolean): number {
+  const me = floorBoxAt(room, s, id, { x, y, z: 0, turn });
+  if (!me) return 0;
+  let z = 0;
+  for (const [oid, p] of Object.entries(s.floor)) {
+    if (oid === id) continue;
+    const b = floorBoxAt(room, s, oid, p);
+    if (!b) continue;
+    const ox = Math.min(me.x1, b.x1) - Math.max(me.x0, b.x0);
+    const oy = Math.min(me.y1, b.y1) - Math.max(me.y0, b.y0);
+    if (ox > STACK_OVERLAP && oy > STACK_OVERLAP) z = Math.max(z, b.z1);
+  }
+  return z;
+}
+
+/** 床の物を、下の物がなくなった分だけ下ろす（低い物から順に、下にある物の上に乗せ直す） */
+export function settleFloor(room: RoomDef, s: RoomState): RoomState {
+  const ids = Object.keys(s.floor).sort((a, b) => (s.floor[a] as FloorPos).z - (s.floor[b] as FloorPos).z || (a < b ? -1 : 1));
+  const done: RoomState = { ...s, floor: {} };
+  let changed = false;
+  for (const id of ids) {
+    const p = s.floor[id] as FloorPos;
+    const z = restHeight(room, done, id, p.x, p.y, p.turn);
+    if (Math.abs(z - p.z) > 1e-9) changed = true;
+    done.floor[id] = Math.abs(z - p.z) > 1e-9 ? { ...p, z } : p;
+  }
+  if (!changed) return s;
+  // 床の物の並び（キーの順）は、もとのまま
+  const floor: Record<string, FloorPos> = {};
+  for (const id of Object.keys(s.floor)) floor[id] = done.floor[id] as FloorPos;
+  return { ...s, floor };
 }
 
 /** 床に置いたときに、物の中心から端までのだいたいの長さ */
@@ -239,18 +304,18 @@ export function clampToFloor(room: RoomDef, x: number, y: number, r: number): { 
   return { x, y };
 }
 
-/** 床に置く（棚から下ろすのもこれ） */
+/** 床に置く（棚から下ろすのもこれ）。下にほかの物があれば、その上に乗る */
 export function placeOnFloor(room: RoomDef, s: RoomState, id: string, x: number, y: number, turn = false): RoomState {
-  const next = without(s, id);
+  const lifted = liftOut(room, s, id);
   const p = clampToFloor(room, x, y, floorRadius(room, s, id));
-  next.floor[id] = { ...p, turn };
-  return next;
+  const z = restHeight(room, lifted, id, p.x, p.y, turn);
+  return { ...lifted, floor: { ...lifted.floor, [id]: { ...p, z, turn } } };
 }
 
 /** ゴミをゴミ箱に捨てる。ゴミ以外は何もしない */
-export function throwAway(s: RoomState, id: string): RoomState {
+export function throwAway(room: RoomDef, s: RoomState, id: string): RoomState {
   if (!isTrash(s, id)) return s;
-  const next = without(s, id);
+  const next = liftOut(room, s, id);
   const trash = { ...s.trash };
   delete trash[id];
   return { ...next, trash };
@@ -261,12 +326,13 @@ export function addTrash(room: RoomDef, s: RoomState, t: TrashDef, x: number, y:
   return placeOnFloor(room, { ...s, trash: { ...s.trash, [t.id]: t } }, t.id, x, y, turn);
 }
 
-/** 床の空いていそうな場所をランダムに選ぶ（ほかの物から少し離す） */
+/** 床の空いていそうな場所をランダムに選ぶ（ほかの物から gap 以上離す。離せないときは、なるべく離す） */
 export function randomFloorSpot(
   room: RoomDef,
   rng: () => number,
   r: number,
   avoid: readonly { x: number; y: number }[],
+  gap = 1.1,
 ): { x: number; y: number } {
   const { w, d } = room.size;
   let best: { x: number; y: number } | null = null;
@@ -275,11 +341,11 @@ export function randomFloorSpot(
     const p = clampToFloor(room, 0.6 + rng() * (w - 1.2), 0.6 + rng() * (d - 1.2), r);
     // 休んでいる猫やゴミ箱の後ろには置かない（見えなくなるので）
     if (hiddenOnFloor(room, p.x, p.y, r)) continue;
-    const gap = Math.min(Infinity, ...avoid.map((a) => Math.hypot(a.x - p.x, a.y - p.y)));
-    if (gap > 1.1) return p;
-    if (gap > bestGap) {
+    const near = Math.min(Infinity, ...avoid.map((a) => Math.hypot(a.x - p.x, a.y - p.y)));
+    if (near > gap) return p;
+    if (near > bestGap) {
       best = p;
-      bestGap = gap;
+      bestGap = near;
     }
   }
   // 何回引いても隠れる所だったとき（まず起きない）は、部屋の奥のまんなかあたりに置く
@@ -313,8 +379,42 @@ export function hiddenOnFloor(room: RoomDef, x: number, y: number, r: number): b
   });
 }
 
-/** 部屋を開いたときの状態。同じシードなら同じ散らかり方になる */
-export function initialState(room: RoomDef, seed: number): RoomState {
+/** 最初の散らかり方（src/config.ts の pile） */
+export interface PileConfig {
+  count: readonly [number, number];
+  share: number;
+  radius: number;
+  maxHeight: number;
+  gap: number;
+  trashMix: Readonly<Partial<Record<TrashKind, number>>>;
+}
+
+/** 割合にしたがって、ゴミの種類を1つ選ぶ */
+export function pickTrashKind(rng: () => number, mix: PileConfig['trashMix']): TrashKind {
+  const entries = (Object.entries(mix) as [TrashKind, number][]).filter(([, w]) => w > 0);
+  let u = rng() * entries.reduce((a, [, w]) => a + w, 0);
+  for (const [k, w] of entries) {
+    u -= w;
+    if (u < 0) return k;
+  }
+  return entries[entries.length - 1]?.[0] ?? 'paper';
+}
+
+/** ゴミを1つ作る。大きさ（r）は種類ごとに少しずつちがう */
+export function makeTrash(id: string, kind: TrashKind, rng: () => number): TrashDef {
+  const r: Record<TrashKind, () => number> = {
+    paper: () => 0.16 + rng() * 0.06,
+    can: () => 0.13,
+    bottle: () => 0.28 + rng() * 0.04,
+    snack: () => 0.24 + rng() * 0.04,
+    twig: () => 0.36 + rng() * 0.08,
+    leaf: () => 0.3,
+  };
+  return { id, kind, r: r[kind](), tint: rng() };
+}
+
+/** 部屋を開いたときの状態。同じシードなら同じ散らかり方になる。床に出す物とゴミの多くは、いくつかの山に積む */
+export function initialState(room: RoomDef, seed: number, cfg: PileConfig = CONFIG.pile): RoomState {
   const rng = createRng(seed);
   const levels: string[][] = room.bookshelf.levels.map(() => []);
   let s: RoomState = { levels, spots: {}, floor: {}, trash: {} };
@@ -336,22 +436,59 @@ export function initialState(room: RoomDef, seed: number): RoomState {
     });
   }
 
-  // 決まった数を床に散らかす（猫の休む場所はあけておく）
-  const taken: { x: number; y: number }[] = [room.catRest];
-  for (const k of KINDS) {
-    for (const it of shuffle(rng, ofKind(k)).slice(0, room.start[k])) {
-      const p = randomFloorSpot(room, rng, floorRadius(room, s, it.id), taken);
-      taken.push(p);
-      s = placeOnFloor(room, s, it.id, p.x, p.y, rng() < 0.5);
-    }
-  }
-
-  // 紙くず
+  // 床に出す物（種類ごとに決まった数）と、ゴミ
+  const out: string[] = [];
+  for (const k of KINDS) for (const it of shuffle(rng, ofKind(k)).slice(0, room.start[k])) out.push(it.id);
+  const trash = { ...s.trash };
   for (let i = 0; i < room.start.trash; i++) {
-    const t: TrashDef = { id: `trash${i + 1}`, kind: 'paper', r: 0.16 + rng() * 0.06, tint: rng() };
-    const p = randomFloorSpot(room, rng, t.r, taken);
+    const t = makeTrash(`trash${i + 1}`, pickTrashKind(rng, cfg.trashMix), rng);
+    trash[t.id] = t;
+    out.push(t.id);
+  }
+  s = { ...s, trash };
+
+  // 山の真ん中を決める（猫の休む場所から離して、山どうしも離す）
+  const all = shuffle(rng, out);
+  const nPile = Math.round(all.length * cfg.share);
+  const centers: { x: number; y: number }[] = [];
+  const nCenters = Math.max(1, randInt(rng, cfg.count[0], cfg.count[1]));
+  for (let i = 0; i < nCenters; i++) centers.push(randomFloorSpot(room, rng, cfg.radius, [room.catRest, ...centers], cfg.gap));
+
+  // 山に積む。大きい物ほど先に積んで（山の下のほうに来やすい。きっちり大きい順にすると本ばかりの塔になるので、ばらつかせる）、
+  // あとの物ほど真ん中に寄せる
+  const order = new Map<string, number>();
+  for (const id of all.slice(0, nPile)) {
+    const b = floorBoxAt(room, s, id, { x: 0, y: 0, z: 0, turn: false });
+    order.set(id, (b ? (b.x1 - b.x0) * (b.y1 - b.y0) : 0) * (0.4 + rng()));
+  }
+  const pileIds = all.slice(0, nPile).sort((a, b) => (order.get(b) ?? 0) - (order.get(a) ?? 0));
+  pileIds.forEach((id, i) => {
+    const c = centers[i % centers.length] as { x: number; y: number };
+    const r = floorRadius(room, s, id);
+    const reach = cfg.radius * (1 - (0.5 * i) / Math.max(1, pileIds.length));
+    let best: { x: number; y: number; turn: boolean; top: number } | null = null;
+    for (let tries = 0; tries < 12; tries++) {
+      const a = rng() * Math.PI * 2;
+      const d = Math.sqrt(rng()) * reach;
+      const turn = rng() < 0.5;
+      const p = clampToFloor(room, c.x + Math.cos(a) * d, c.y + Math.sin(a) * d, r);
+      // 休んでいる猫・ゴミ箱・洗濯かごの後ろには置かない（見えなくなるので）
+      if (hiddenOnFloor(room, p.x, p.y, r)) continue;
+      const b = floorBoxAt(room, s, id, { ...p, z: restHeight(room, s, id, p.x, p.y, turn), turn });
+      const top = b ? b.z1 : 0;
+      if (!best || top < best.top) best = { ...p, turn, top };
+      if (top <= cfg.maxHeight) break;
+    }
+    const at = best ?? { ...randomFloorSpot(room, rng, r, [room.catRest, ...centers]), turn: false };
+    s = placeOnFloor(room, s, id, at.x, at.y, at.turn);
+  });
+
+  // 残りはバラで、山や猫の休む場所から少し離して置く
+  const taken: { x: number; y: number }[] = [room.catRest, ...centers];
+  for (const id of all.slice(nPile)) {
+    const p = randomFloorSpot(room, rng, floorRadius(room, s, id), taken);
     taken.push(p);
-    s = addTrash(room, s, t, p.x, p.y);
+    s = placeOnFloor(room, s, id, p.x, p.y, rng() < 0.5);
   }
   return s;
 }

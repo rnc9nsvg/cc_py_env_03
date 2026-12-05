@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { footprints, ROOM, spotsOf } from '../src/data/room';
+import { CONFIG } from '../src/config';
 import {
   addTrash,
+  boxOf,
   canPlace,
   clampToFloor,
   floorRadius,
@@ -12,10 +14,12 @@ import {
   insertBook,
   isClean,
   kindOf,
+  liftOut,
   locate,
   placeOnFloor,
   putInSpot,
   rowSlots,
+  settleFloor,
   throwAway,
   usedWidth,
 } from '../src/state/room';
@@ -29,7 +33,7 @@ const cushions = ofKind('cushion');
 const plants = ofKind('plant');
 const clothes = ofKind('cloth');
 const spotIds = (k: Kind) => spotsOf(ROOM).filter((s) => s.kind === k).map((s) => s.id);
-const empty = (): RoomState => ({ levels: [[], [], []], spots: {}, floor: {}, trash: {} });
+const empty = (): RoomState => ({ levels: ROOM.bookshelf.levels.map(() => []), spots: {}, floor: {}, trash: {} });
 
 /** すべての物の居場所がひとつずつで、入るはずの場所に入っているか */
 function checkConsistent(s: RoomState): void {
@@ -60,7 +64,7 @@ describe('最初の状態', () => {
     expect(initialState(ROOM, 7)).not.toEqual(initialState(ROOM, 8));
   });
 
-  it('決まった数の物と紙くずが床にあり、残りはそれぞれの場所にある', () => {
+  it('決まった数の物とゴミが床にあり、残りはそれぞれの場所にある', () => {
     for (const seed of [1, 2, 3, 42, 999]) {
       const s = initialState(ROOM, seed);
       checkConsistent(s);
@@ -88,6 +92,121 @@ describe('最初の状態', () => {
       const s = initialState(ROOM, seed);
       for (const [id, p] of Object.entries(s.floor)) expect(hiddenOnFloor(ROOM, p.x, p.y, floorRadius(ROOM, s, id)), `${seed} ${id}`).toBe(false);
     }
+  });
+});
+
+describe('最初の山', () => {
+  const seeds = Array.from({ length: 30 }, (_, i) => i + 1);
+
+  it('床に出した物とゴミの半分より多くが、ほかの物の上に積んである', () => {
+    for (const seed of seeds) {
+      const s = initialState(ROOM, seed);
+      const all = Object.values(s.floor);
+      expect(all.filter((p) => p.z > 0).length, `${seed}`).toBeGreaterThan(all.length / 2);
+    }
+  });
+
+  it('浮いている物はない（どの物も、床か下の物の上に乗っている）', () => {
+    for (const seed of seeds) {
+      const s = initialState(ROOM, seed);
+      expect(settleFloor(ROOM, s), `${seed}`).toBe(s);
+    }
+  });
+
+  it('物どうしがめり込まない（重なるのは、角がかすって上に乗らない幅まで）', () => {
+    for (const seed of seeds) {
+      const s = initialState(ROOM, seed);
+      const boxes = Object.keys(s.floor).map((id) => [id, boxOf(ROOM, s, id)!] as const);
+      for (let i = 0; i < boxes.length; i++) {
+        for (let j = i + 1; j < boxes.length; j++) {
+          const [ia, a] = boxes[i]!;
+          const [ib, b] = boxes[j]!;
+          const ox = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
+          const oy = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
+          const oz = Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0);
+          if (oz > 1e-6) expect(Math.min(ox, oy), `${seed} ${ia} ${ib}`).toBeLessThanOrEqual(0.04 + 1e-9);
+        }
+      }
+    }
+  });
+
+  it('山は、ほとんど高さの上限までにおさまる', () => {
+    let over = 0;
+    let all = 0;
+    for (const seed of seeds) {
+      const s = initialState(ROOM, seed);
+      for (const id of Object.keys(s.floor)) {
+        all++;
+        if (boxOf(ROOM, s, id)!.z1 > CONFIG.pile.maxHeight) over++;
+      }
+    }
+    expect(over / all).toBeLessThan(0.05);
+  });
+
+  it('最初のゴミは、紙くず・空き缶・ペットボトル・お菓子の袋がまざっている', () => {
+    for (const seed of [1, 2, 3]) {
+      const kinds = new Set(Object.values(initialState(ROOM, seed).trash).map((t) => t.kind));
+      expect(kinds).toEqual(new Set(['paper', 'can', 'bottle', 'snack']));
+    }
+  });
+});
+
+describe('積み重なり', () => {
+  const [b1, b2] = books;
+  const paper = { id: 'trash1', kind: 'paper', r: 0.2, tint: 0 } as const;
+
+  it('床の物の上に置くと、その上に乗る。少しずれていても、重なっていれば乗る', () => {
+    let s = placeOnFloor(ROOM, empty(), b1!, 5, 5);
+    expect(s.floor[b1!]!.z).toBe(0);
+    s = placeOnFloor(ROOM, s, b2!, 5.3, 5.2);
+    expect(s.floor[b2!]!.z).toBeCloseTo(boxOf(ROOM, s, b1!)!.z1, 9);
+    s = addTrash(ROOM, s, { id: 'trash2', kind: 'can', r: 0.13, tint: 0 }, 5.5, 5.3);
+    expect(s.floor.trash2!.z).toBeCloseTo(boxOf(ROOM, s, b2!)!.z1, 9);
+  });
+
+  it('角がかすっただけなら乗らない', () => {
+    const s = placeOnFloor(ROOM, empty(), b1!, 5, 5);
+    const a = boxOf(ROOM, s, b1!)!;
+    const w = a.x1 - a.x0;
+    // 横に 0.03 だけ重ねて置く
+    const t = placeOnFloor(ROOM, s, b2!, 5 + w - 0.03, 5);
+    expect(t.floor[b2!]!.z).toBe(0);
+  });
+
+  it('山の下の物を抜くと（捨てる・しまう・床のほかの所に動かす）、上の物が下りる', () => {
+    let s = addTrash(ROOM, empty(), paper, 5, 5);
+    s = placeOnFloor(ROOM, s, b1!, 5, 5);
+    s = placeOnFloor(ROOM, s, b2!, 5, 5);
+    const h = boxOf(ROOM, s, b1!)!.z1 - boxOf(ROOM, s, b1!)!.z0;
+    expect(s.floor[b1!]!.z).toBeCloseTo(0.4, 9);
+    expect(s.floor[b2!]!.z).toBeCloseTo(0.4 + h, 9);
+
+    const thrown = throwAway(ROOM, s, 'trash1');
+    expect(thrown.floor[b1!]!.z).toBe(0);
+    expect(thrown.floor[b2!]!.z).toBeCloseTo(h, 9);
+
+    expect(insertBook(ROOM, thrown, b1!, 0, 0).floor[b2!]!.z).toBe(0);
+    const moved = placeOnFloor(ROOM, thrown, b1!, 2.5, 8);
+    expect(moved.floor[b1!]!.z).toBe(0);
+    expect(moved.floor[b2!]!.z).toBe(0);
+  });
+
+  it('いちばん上の物を抜いても、ほかの物は動かない（床はもとのまま）', () => {
+    let s = placeOnFloor(ROOM, empty(), b1!, 5, 5);
+    s = placeOnFloor(ROOM, s, b2!, 5, 5);
+    s = addTrash(ROOM, s, paper, 8, 3);
+    const t = liftOut(ROOM, s, b2!);
+    expect(t.floor[b1!]).toBe(s.floor[b1!]);
+    expect(t.floor.trash1).toBe(s.floor.trash1);
+    expect(locate(t, b2!)).toEqual({ at: 'gone' });
+  });
+
+  it('つまんでいるあいだ（liftOut）は、上の物が下りて見える。棚の物を抜いても、床はそのまま', () => {
+    let s = addTrash(ROOM, empty(), paper, 5, 5);
+    s = placeOnFloor(ROOM, s, b1!, 5, 5);
+    s = { ...s, levels: s.levels.map((ids, i) => (i === 0 ? [b2!] : ids)) };
+    expect(liftOut(ROOM, s, 'trash1').floor[b1!]!.z).toBe(0);
+    expect(liftOut(ROOM, s, b2!).floor).toEqual(s.floor);
   });
 });
 
@@ -146,7 +265,7 @@ describe('しまえるか', () => {
   it('ほかの物が入っている所には入らない。自分が入っている所ならいい', () => {
     const [t1, t2] = toys;
     const [spot] = spotIds('toy');
-    const s = putInSpot(empty(), t1!, spot!);
+    const s = putInSpot(ROOM, empty(), t1!, spot!);
     expect(canPlace(ROOM, s, t2!, { at: 'spot', spot: spot! })).toEqual({ ok: false, reason: 'taken' });
     expect(canPlace(ROOM, s, t1!, { at: 'spot', spot: spot! })).toEqual({ ok: true });
   });
@@ -178,7 +297,7 @@ describe('しまう・取り出す・床に置く・捨てる', () => {
     const [n1, n2, n3] = books;
     let s: RoomState = { ...empty(), levels: [[], [n1!, n2!], []] };
     s = placeOnFloor(ROOM, s, n3!, 5, 5);
-    s = insertBook(s, n3!, 1, 1);
+    s = insertBook(ROOM, s, n3!, 1, 1);
     expect(s.levels[1]).toEqual([n1, n3, n2]);
     expect(s.floor[n3!]).toBeUndefined();
     const slots = rowSlots(ROOM, s.levels[1]!);
@@ -189,9 +308,9 @@ describe('しまう・取り出す・床に置く・捨てる', () => {
   it('同じ段の中で並べ替えられる。ほかの段へも移せる', () => {
     const [n1, n2, n3] = books;
     const s: RoomState = { ...empty(), levels: [[], [n1!, n2!, n3!], []] };
-    expect(insertBook(s, n1!, 1, 2).levels[1]).toEqual([n2, n3, n1]);
-    expect(insertBook(s, n3!, 1, 0).levels[1]).toEqual([n3, n1, n2]);
-    const moved = insertBook(s, n2!, 2, 0);
+    expect(insertBook(ROOM, s, n1!, 1, 2).levels[1]).toEqual([n2, n3, n1]);
+    expect(insertBook(ROOM, s, n3!, 1, 0).levels[1]).toEqual([n3, n1, n2]);
+    const moved = insertBook(ROOM, s, n2!, 2, 0);
     expect(moved.levels).toEqual([[], [n1, n3], [n2]]);
   });
 
@@ -199,7 +318,7 @@ describe('しまう・取り出す・床に置く・捨てる', () => {
     const [n1, n2] = books;
     const [spot] = spotIds('mug');
     let s: RoomState = { ...empty(), levels: [[n1!, n2!], [], []] };
-    s = putInSpot(s, mugs[0]!, spot!);
+    s = putInSpot(ROOM, s, mugs[0]!, spot!);
     s = placeOnFloor(ROOM, s, n1!, 5, 5);
     expect(s.levels[0]).toEqual([n2]);
     expect(locate(s, n1!)).toMatchObject({ at: 'floor' });
@@ -210,8 +329,8 @@ describe('しまう・取り出す・床に置く・捨てる', () => {
 
   it('決まった置き場から、べつの空いている置き場へ移せる', () => {
     const [a, b] = spotIds('cushion');
-    let s = putInSpot(empty(), cushions[0]!, a!);
-    s = putInSpot(s, cushions[0]!, b!);
+    let s = putInSpot(ROOM, empty(), cushions[0]!, a!);
+    s = putInSpot(ROOM, s, cushions[0]!, b!);
     expect(s.spots).toEqual({ [b!]: cushions[0] });
     expect(locate(s, cushions[0]!)).toEqual({ at: 'spot', spot: b });
   });
@@ -251,11 +370,11 @@ describe('しまう・取り出す・床に置く・捨てる', () => {
     let s = addTrash(ROOM, empty(), { id: 'trash1', kind: 'paper', r: 0.2, tint: 0 }, 5, 5);
     s = placeOnFloor(ROOM, s, books[0]!, 6, 6);
     expect(isClean(s)).toBe(false);
-    const t = throwAway(s, 'trash1');
+    const t = throwAway(ROOM, s, 'trash1');
     expect(locate(t, 'trash1')).toEqual({ at: 'gone' });
     expect(t.trash).toEqual({});
-    expect(throwAway(t, books[0]!)).toBe(t);
-    expect(isClean(insertBook(t, books[0]!, 1, 0))).toBe(true);
+    expect(throwAway(ROOM, t, books[0]!)).toBe(t);
+    expect(isClean(insertBook(ROOM, t, books[0]!, 1, 0))).toBe(true);
   });
 
   it('最初の状態から全部片付けると、きれいになる', () => {
@@ -263,18 +382,18 @@ describe('しまう・取り出す・床に置く・捨てる', () => {
       let s = initialState(ROOM, seed);
       for (const id of Object.keys(s.floor)) {
         if (s.trash[id]) {
-          s = throwAway(s, id);
+          s = throwAway(ROOM, s, id);
           continue;
         }
         if (kindOf(ROOM, s, id) === 'book') {
           const level = ROOM.bookshelf.levels.findIndex((_, i) => canPlace(ROOM, s, id, { at: 'shelf', level: i }).ok);
           expect(level, id).toBeGreaterThanOrEqual(0);
-          s = insertBook(s, id, level, 0);
+          s = insertBook(ROOM, s, id, level, 0);
           continue;
         }
         const spot = spotsOf(ROOM).find((sp) => canPlace(ROOM, s, id, { at: 'spot', spot: sp.id }).ok);
         expect(spot, id).toBeDefined();
-        s = putInSpot(s, id, spot!.id);
+        s = putInSpot(ROOM, s, id, spot!.id);
       }
       expect(isClean(s)).toBe(true);
       checkConsistent(s);

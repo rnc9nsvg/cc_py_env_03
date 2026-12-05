@@ -12,7 +12,7 @@ import type { Target } from './targets';
 /** 部屋を SVG の文字列にする。状態は変えない */
 
 export type Anim =
-  /** 棚や鳥から床に落ちている途中。from は落ちる前の置き方 */
+  /** 棚や鳥から床に落ちている途中（山の下の物を抜いて、上の物が落ちるときも）。from は落ちる前の置き方 */
   | { kind: 'fall'; from: Pose; start: number; dur: number }
   /** しまった・置いた直後に、少し上から吸い付くように下りる */
   | { kind: 'settle'; start: number; dur: number };
@@ -43,8 +43,6 @@ const C = {
   sofa: '#7d8fb3',
   sofaBack: '#6a7ba0',
   wicker: '#c9a46a',
-  rug: '#c7d6c1',
-  rugEdge: '#a9bfa2',
   bin: '#8a939d',
   cat: '#f0a95c',
   catDark: '#e39b4c',
@@ -79,10 +77,6 @@ function staticRoom(room: RoomDef): string {
   s += rectY(0, wn.x0 + 0.15, wn.x1 - 0.15, wn.z0 + 0.15, wn.z1 - 0.15, '#bfe0ee');
   const mid = (wn.x0 + wn.x1) / 2;
   s += rectY(0, mid - 0.05, mid + 0.05, wn.z0 + 0.15, wn.z1 - 0.15, '#ffffff');
-  // ラグ
-  const r = room.rug;
-  s += poly([[r.x0, r.y0, 0.01], [r.x1, r.y0, 0.01], [r.x1, r.y1, 0.01], [r.x0, r.y1, 0.01]], C.rugEdge);
-  s += poly([[r.x0 + 0.2, r.y0 + 0.2, 0.02], [r.x1 - 0.2, r.y0 + 0.2, 0.02], [r.x1 - 0.2, r.y1 - 0.2, 0.02], [r.x0 + 0.2, r.y1 - 0.2, 0.02]], C.rug);
   return s;
 }
 
@@ -111,7 +105,7 @@ function bookshelf(room: RoomDef, s: RoomState, ui: SceneUi): string {
     // ドラッグ中の本がこの段に入るなら、差し込んだあとの並びで描く
     const hot = drag && drag.target.kind === 'level' && drag.target.level === li && drag.target.ok ? drag.target : null;
     let ids = (s.levels[li] ?? []).filter((id) => id !== drag?.id);
-    if (hot && drag) ids = insertBook({ levels: s.levels.map((_, i) => (i === li ? ids : [])), spots: {}, floor: {}, trash: {} }, drag.id, li, hot.index).levels[li] ?? ids;
+    if (hot && drag) ids = insertBook(room, { levels: s.levels.map((_, i) => (i === li ? ids : [])), spots: {}, floor: {}, trash: {} }, drag.id, li, hot.index).levels[li] ?? ids;
     const slots = rowSlots(room, ids);
     // 空いているところ（右端）を点線で
     const last = slots[slots.length - 1];
@@ -396,16 +390,18 @@ function floorItems(room: RoomDef, s: RoomState, ui: SceneUi): Drawable[] {
     const anim = ui.anims.get(id);
     const falling = anim?.kind === 'fall' && ui.now < anim.start + anim.dur ? anim : null;
     const lift = settleLift(anim, ui.now) + (ui.selected === id ? 0.15 : 0);
-    // 落ちている途中：落ちる前の向きのまま、床へ（落ちきったら床の向き）
-    let pose: Pose = { ...floorPose(room, id, p), z: lift };
+    // 落ちている途中：落ちる前の向きのまま、床（か山の上）へ（落ちきったら床の向き）
+    let pose: Pose = { ...floorPose(room, id, p), z: p.z + lift };
     if (falling) {
       const u = Math.max(0, (ui.now - falling.start) / falling.dur);
       const f = falling.from;
-      pose = { x: f.x + (p.x - f.x) * u, y: f.y + (p.y - f.y) * u, z: f.z * (1 - u * u), face: f.face, lying: false };
+      pose = { x: f.x + (p.x - f.x) * u, y: f.y + (p.y - f.y) * u, z: p.z + (f.z - p.z) * (1 - u * u), face: f.face, lying: f.lying };
     }
+    // 影は床にじかに置いた物だけ（山の上の物の影は、下の物にかからないように描かない）
+    const ground = p.z < 0.02;
     const t = s.trash[id];
     if (t) {
-      const shadow = t.kind === 'paper' ? floorShadow(pose.x, pose.y, t.r) : '';
+      const shadow = t.kind === 'paper' && ground ? floorShadow(pose.x, pose.y, t.r) : '';
       out.push({
         box: boxAt(pose.x, pose.y, pose.z, trashExtent(t, p.turn)),
         layer: 1,
@@ -416,7 +412,7 @@ function floorItems(room: RoomDef, s: RoomState, ui: SceneUi): Drawable[] {
     const it = itemOf(room, id);
     if (!it) continue;
     const ext = extentOf(room.shapes[it.shape], pose);
-    const shadow = floorShadow(pose.x, pose.y, Math.max(ext[0], ext[1]) * 0.42);
+    const shadow = ground ? floorShadow(pose.x, pose.y, Math.max(ext[0], ext[1]) * 0.42) : '';
     out.push({ box: boxAt(pose.x, pose.y, pose.z, ext), layer: 1, svg: shadow + `<g class="${cls}" data-id="${id}" data-at="floor">${itemSvg(room, it, pose)}</g>` });
   }
   return out;

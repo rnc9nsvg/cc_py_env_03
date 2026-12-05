@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ROOM, shapeOf, spotsOf } from '../src/data/room';
 import { project, unproject, yOnPlaneX } from '../src/iso/project';
-import { addTrash, initialState, innerRange, placeOnFloor, putInSpot, rowSlots, storedPose } from '../src/state/room';
+import { addTrash, boxOf, initialState, innerRange, placeOnFloor, putInSpot, rowSlots, storedPose } from '../src/state/room';
 import type { RoomState } from '../src/types';
 import { roomViewBox } from '../src/view/layout';
 import { sortDrawables } from '../src/view/render';
@@ -120,11 +120,13 @@ describe('どこに置こうとしているか', () => {
   });
 
   it('段の少し外でも、snap の距離までなら「近い」とみなす', () => {
-    const q = levelQuad(ROOM, 2);
+    // いちばん上の段の、少し上
+    const top = ROOM.bookshelf.levels.length - 1;
+    const q = levelQuad(ROOM, top);
     const [X] = centerOf(q);
     const Y = (q[2]![1] + q[3]![1]) / 2 - 10;
     expect(levelAt(ROOM, X, Y, 0)).toBeNull();
-    expect(levelAt(ROOM, X, Y, 30)).toBe(2);
+    expect(levelAt(ROOM, X, Y, 30)).toBe(top);
   });
 
   it('差し込む位置：左端なら0番目、本の並びのあいだならそのあいだ、右なら最後', () => {
@@ -168,9 +170,9 @@ describe('どこに置こうとしているか', () => {
     expect(at('mug1', 'toy')).toMatchObject({ kind: 'spot', ok: false, why: 'kind' });
     expect(at('plant1', 'mug')).toMatchObject({ kind: 'spot', ok: false, why: 'kind' });
     expect(at('socks1', 'plant')).toMatchObject({ kind: 'spot', ok: false, why: 'kind' });
-    s = putInSpot(s, 'block1', spot('toy').id);
+    s = putInSpot(ROOM, s, 'block1', spot('toy').id);
     expect(at('ball1', 'toy')).toMatchObject({ kind: 'spot', ok: false, why: 'taken' });
-    s = putInSpot(s, 'shirt2', spot('cloth', 3).id);
+    s = putInSpot(ROOM, s, 'shirt2', spot('cloth', 3).id);
     expect(at('socks1', 'cloth', 3)).toMatchObject({ kind: 'spot', ok: false, why: 'taken' });
   });
 
@@ -196,6 +198,30 @@ describe('どこに置こうとしているか', () => {
     expect(targetAt(ROOM, s, 'bird1-1', X1, Y1, 10).kind).toBe('floor');
     const [X2, Y2] = centerOf(spotQuad(spot('toy')));
     expect(targetAt(ROOM, s, 'bird1-1', X2, Y2, 10).kind).toBe('floor');
+  });
+
+  it('床の山の上で離すと、見えている物の上に置く。山のない所なら、その真下の床', () => {
+    let s: RoomState = { levels: ROOM.bookshelf.levels.map(() => []), spots: {}, floor: {}, trash: {} };
+    s = placeOnFloor(ROOM, s, 'b01', 5, 5);
+    s = placeOnFloor(ROOM, s, 'b02', 5, 5);
+    s = placeOnFloor(ROOM, s, 'ball1', 2.5, 8);
+    const top = boxOf(ROOM, s, 'b02')!;
+    const [X, Y] = project(5, 5, top.z1);
+    expect(pickAt(ROOM, s, X, Y, 0)).toBe('b02');
+    const t = targetAt(ROOM, s, 'ball1', X, Y, 10);
+    expect(t.kind).toBe('floor');
+    if (t.kind === 'floor') {
+      expect(t.x).toBeCloseTo(5, 6);
+      expect(t.y).toBeCloseTo(5, 6);
+      expect(placeOnFloor(ROOM, s, 'ball1', t.x, t.y).floor.ball1!.z).toBeCloseTo(top.z1, 9);
+    }
+    const [X2, Y2] = project(7, 3, 0);
+    const u = targetAt(ROOM, s, 'ball1', X2, Y2, 10);
+    expect(u.kind).toBe('floor');
+    if (u.kind === 'floor') {
+      expect(u.x).toBeCloseTo(7, 6);
+      expect(u.y).toBeCloseTo(3, 6);
+    }
   });
 
   it('床の上ならその場所、壁の上ならその壁の足もと', () => {
