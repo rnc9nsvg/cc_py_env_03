@@ -3,7 +3,7 @@ import { CAT_H, itemOf, shelfCell, sillRange, spotOf, spotsOf } from '../data/ro
 import { project } from '../iso/project';
 import type { P3 } from '../state/cat';
 import { BOOK_INSET, boxAt, CAT_BODY, extentOf, floorPose, innerRange, insertBook, isSpread, rowSlots, trashExtent, type Box } from '../state/room';
-import type { Pose, RoomDef, RoomState, Spot, ToyShelfDef, TrashDef } from '../types';
+import type { BookshelfDef, MugShelfDef, Pose, RoomDef, RoomState, SofaDef, Spot, ToyShelfDef, TrashDef, WindowsillDef } from '../types';
 import { FLOOR_THICK } from './layout';
 import { box, flatCircle, floorShadow, poly, rectX, rectY, shade, xy } from './iso-svg';
 import { ghostItem, itemSvg, trashSvg } from './items';
@@ -134,8 +134,7 @@ function storedItem(room: RoomDef, ui: SceneUi, id: string, pose: Pose, at: 'she
 }
 
 /** 本棚と、その中の本 */
-function bookshelf(room: RoomDef, s: RoomState, ui: SceneUi): string {
-  const sh = room.bookshelf;
+function bookshelf(room: RoomDef, sh: BookshelfDef, s: RoomState, ui: SceneUi): string {
   const book = room.shapes.book;
   const [a, b] = innerRange(room);
   const front = sh.depth - BOOK_INSET;
@@ -243,8 +242,7 @@ function cubby(room: RoomDef, s: RoomState, ui: SceneUi, t: ToyShelfDef, prefix:
 }
 
 /** 壁にかけたマグの棚（背板と2枚の板。横の板はつけない。マグが隠れないように） */
-function mugShelf(room: RoomDef, s: RoomState, ui: SceneUi): string {
-  const m = room.mugShelf;
+function mugShelf(room: RoomDef, m: MugShelfDef, s: RoomState, ui: SceneUi): string {
   const top = m.z + m.board + m.gap;
   let out = box(m.x0, 0, m.z - 0.15, m.x1 - m.x0, 0.05, m.gap + m.board * 2 + 0.3, C.woodBack);
   out += box(m.x0, 0.05, m.z, m.x1 - m.x0, m.depth - 0.05, m.board, C.wood);
@@ -257,8 +255,7 @@ function mugShelf(room: RoomDef, s: RoomState, ui: SceneUi): string {
 }
 
 /** ソファ。背もたれ → 奥のひじかけ → 座面 → クッション（奥から）→ 手前のひじかけ */
-function sofa(room: RoomDef, s: RoomState, ui: SceneUi): string {
-  const f = room.sofa;
+function sofa(room: RoomDef, f: SofaDef, s: RoomState, ui: SceneUi): string {
   let out = box(0, f.y0, 0, f.back, f.y1 - f.y0, f.backH, C.sofaBack);
   out += box(f.back, f.y0, 0, f.depth - f.back, f.arm, f.armH, C.sofa);
   out += box(f.back, f.y0 + f.arm, 0, f.depth - f.back, f.y1 - f.y0 - f.arm * 2, f.seatZ, C.sofa);
@@ -277,8 +274,7 @@ function sofa(room: RoomDef, s: RoomState, ui: SceneUi): string {
 }
 
 /** 窓の下の板（窓辺）と、その上の植木鉢 */
-function windowsill(room: RoomDef, s: RoomState, ui: SceneUi): string {
-  const ws = room.windowsill;
+function windowsill(room: RoomDef, ws: WindowsillDef, s: RoomState, ui: SceneUi): string {
   const w = sillRange(room);
   let out = box(w.x0, 0, w.z - ws.board, w.x1 - w.x0, ws.depth, ws.board, C.base);
   for (const sp of spotsOf(room)
@@ -501,19 +497,23 @@ function scene(room: RoomDef, s: RoomState, ui: SceneUi): Drawable[] {
   const m = room.mugShelf;
   const f = room.sofa;
   const ws = room.windowsill;
-  const sill = sillRange(room);
-  const plantTop = Math.max(sill.z, ...spotsOf(room).filter((sp) => sp.kind === 'plant').map((sp) => sp.z1));
   const k = room.clothShelf;
   const bin = room.bin;
   const binHot = ui.drag?.target.kind === 'bin' && ui.drag.target.ok;
   const c = ui.cat;
-  const ds: Drawable[] = [
-    { box: { x0: sill.x0, y0: 0, z0: sill.z - ws.board, x1: sill.x1, y1: ws.depth, z1: plantTop }, layer: 0, svg: windowsill(room, s, ui) },
-    { box: { x0: k.x0, y0: 0, z0: 0, x1: k.x1, y1: k.depth, z1: k.height }, layer: 0, svg: cubby(room, s, ui, k, 'cloth', C.cloth, C.clothBack) },
-    { box: { x0: 0, y0: b.y0, z0: 0, x1: b.depth, y1: b.y1, z1: b.height }, layer: 0, svg: bookshelf(room, s, ui) },
-    { box: { x0: t.x0, y0: 0, z0: 0, x1: t.x1, y1: t.depth, z1: t.height }, layer: 0, svg: cubby(room, s, ui, t, 'toy', C.toy, C.toyBack) },
-    { box: { x0: m.x0, y0: 0, z0: m.z - 0.15, x1: m.x1, y1: m.depth, z1: m.z + m.board * 2 + m.gap + 0.15 }, layer: 0, svg: mugShelf(room, s, ui) },
-    { box: { x0: 0, y0: f.y0, z0: 0, x1: f.depth, y1: f.y1, z1: f.backH }, layer: 0, svg: sofa(room, s, ui) },
+  // 家具は、その部屋にある物だけ（並びは変えない。重なり順の決め方が、この並びにもよるので）
+  const ds: Drawable[] = [];
+  if (ws) {
+    const sill = sillRange(room);
+    const plantTop = Math.max(sill.z, ...spotsOf(room).filter((sp) => sp.kind === 'plant').map((sp) => sp.z1));
+    ds.push({ box: { x0: sill.x0, y0: 0, z0: sill.z - ws.board, x1: sill.x1, y1: ws.depth, z1: plantTop }, layer: 0, svg: windowsill(room, ws, s, ui) });
+  }
+  if (k) ds.push({ box: { x0: k.x0, y0: 0, z0: 0, x1: k.x1, y1: k.depth, z1: k.height }, layer: 0, svg: cubby(room, s, ui, k, 'cloth', C.cloth, C.clothBack) });
+  if (b) ds.push({ box: { x0: 0, y0: b.y0, z0: 0, x1: b.depth, y1: b.y1, z1: b.height }, layer: 0, svg: bookshelf(room, b, s, ui) });
+  if (t) ds.push({ box: { x0: t.x0, y0: 0, z0: 0, x1: t.x1, y1: t.depth, z1: t.height }, layer: 0, svg: cubby(room, s, ui, t, 'toy', C.toy, C.toyBack) });
+  if (m) ds.push({ box: { x0: m.x0, y0: 0, z0: m.z - 0.15, x1: m.x1, y1: m.depth, z1: m.z + m.board * 2 + m.gap + 0.15 }, layer: 0, svg: mugShelf(room, m, s, ui) });
+  if (f) ds.push({ box: { x0: 0, y0: f.y0, z0: 0, x1: f.depth, y1: f.y1, z1: f.backH }, layer: 0, svg: sofa(room, f, s, ui) });
+  ds.push(
     { box: { x0: bin.x - bin.r, y0: bin.y - bin.r, z0: 0, x1: bin.x + bin.r, y1: bin.y + bin.r, z1: bin.h }, layer: 0, svg: binSvg(room, binHot, binWobble(ui.binBump, ui.now)) },
     ...floorItems(room, s, ui),
     {
@@ -521,7 +521,7 @@ function scene(room: RoomDef, s: RoomState, ui: SceneUi): Drawable[] {
       layer: 2,
       svg: catSvg(c, c.z < 1e-6 && Math.abs(c.x - room.catRest.x) < 1e-6 && Math.abs(c.y - room.catRest.y) < 1e-6, ui.now),
     },
-  ];
+  );
   const bd = ui.bird;
   if (bd) ds.push({ box: { x0: bd.x - 0.2, y0: bd.y - 0.2, z0: bd.z, x1: bd.x + 0.2, y1: bd.y + 0.2, z1: bd.z + 0.3 }, layer: 2, svg: birdSvg(bd, ui.now) });
   return ds;
@@ -572,15 +572,16 @@ function sparkles(room: RoomDef, ui: SceneUi): string {
   const t = room.toyShelf;
   const m = room.mugShelf;
   const f = room.sofa;
-  const spots: [number, number, number][] = [
-    [b.depth, b.y0 + 1.0, 4.0],
-    [b.depth, b.y1 - 1.2, 1.8],
-    [(t.x0 + t.x1) / 2, t.depth, t.height * 0.7],
-    [(m.x0 + m.x1) / 2, m.depth, m.z + m.gap],
-    [f.depth, (f.y0 + f.y1) / 2, f.backH],
-    [(room.window.x0 + room.window.x1) / 2, room.windowsill.depth, room.window.z0 + 0.5],
-    [(room.clothShelf.x0 + room.clothShelf.x1) / 2, room.clothShelf.depth, room.clothShelf.height * 0.7],
-  ];
+  const ws = room.windowsill;
+  const cs = room.clothShelf;
+  // 光らせる所（その部屋にある家具の前）
+  const spots: [number, number, number][] = [];
+  if (b) spots.push([b.depth, b.y0 + 1.0, Math.min(4.0, b.height * 0.75)], [b.depth, b.y1 - 1.2, Math.min(1.8, b.height * 0.4)]);
+  if (t) spots.push([(t.x0 + t.x1) / 2, t.depth, t.height * 0.7]);
+  if (m) spots.push([(m.x0 + m.x1) / 2, m.depth, m.z + m.gap]);
+  if (f) spots.push([f.depth, (f.y0 + f.y1) / 2, f.backH]);
+  spots.push([(room.window.x0 + room.window.x1) / 2, ws?.depth ?? 0.1, room.window.z0 + 0.5]);
+  if (cs) spots.push([(cs.x0 + cs.x1) / 2, cs.depth, cs.height * 0.7]);
   const k = Math.sin(Math.PI * u);
   return spots
     .map(([x, y, z], i) => {

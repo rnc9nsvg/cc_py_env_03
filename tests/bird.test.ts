@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
-import { ROOM } from '../src/data/room';
+import { ROOM } from './helpers';
 import { createRng } from '../src/lib/rng';
 import { birdPose, planBird, windowPoint } from '../src/state/bird';
 import { addTrash, clampToFloor, hiddenOnFloor, initialState, isClean, locate, throwAway } from '../src/state/room';

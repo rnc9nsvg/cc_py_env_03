@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { footprints, ROOM, spotsOf } from '../src/data/room';
+import { footprints, spotsOf } from '../src/data/room';
+import { ROOM } from './helpers';
 import { CONFIG } from '../src/config';
 import {
   addTrash,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ROOM, shapeOf, spotsOf } from '../src/data/room';
+import { shapeOf, spotsOf } from '../src/data/room';
+import { ROOM } from './helpers';
 import { project, unproject, yOnPlaneX } from '../src/iso/project';
 import { addTrash, boxOf, fold, initialState, innerRange, liftOut, placeOnFloor, putInSpot, rowSlots, storedPose } from '../src/state/room';
 import type { RoomState } from '../src/types';

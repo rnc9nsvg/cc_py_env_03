@@ -94,35 +94,36 @@ function fit(v: number, a: number, b: number, lo: number, hi: number): number {
   return min > max ? min : Math.min(Math.max(v, min), max);
 }
 
-/** 家具の上の、猫が乗る場所。物の真ん中（cx, cy）に寄せて、猫の体（CAT_BODY）が家具の横や壁からはみ出さないようにする */
+/** 家具の上の、猫が乗る場所。物の真ん中（cx, cy）に寄せて、猫の体（CAT_BODY）が家具の横や壁からはみ出さないようにする。
+ * 猫が乗るのは、物が入っている家具だけ（その部屋にある家具）なので、家具はかならずある */
 function perch(room: RoomDef, f: Furniture, cx: number, cy: number): P3 {
   const B = CAT_BODY;
   const alongX = (x0: number, x1: number, depth: number, z: number): P3 => ({ x: fit(cx, x0, x1, B.x0, B.x1), y: fit(depth / 2, 0, depth, B.y0, B.y1), z });
   switch (f) {
     case 'bookshelf': {
-      const b = room.bookshelf;
+      const b = room.bookshelf!;
       return { x: fit(b.depth / 2, 0, b.depth, B.x0, B.x1), y: fit(cy, b.y0, b.y1, B.y0, B.y1), z: b.height };
     }
     case 'toyShelf': {
-      const t = room.toyShelf;
+      const t = room.toyShelf!;
       return alongX(t.x0, t.x1, t.depth, t.height);
     }
     case 'mugShelf': {
-      const m = room.mugShelf;
+      const m = room.mugShelf!;
       return alongX(m.x0, m.x1, m.depth, m.z + m.board * 2 + m.gap);
     }
     case 'sofa': {
       // 背もたれの上に乗る（体は座面の上に出る）
-      const s = room.sofa;
+      const s = room.sofa!;
       return { x: fit(s.back + 0.45, 0, s.depth, B.x0, B.x1), y: fit(cy, s.y0, s.y1, B.y0, B.y1), z: s.backH };
     }
     case 'windowsill': {
       // 植木鉢のあいだの板の上に乗る
       const w = sillRange(room);
-      return alongX(w.x0, w.x1, room.windowsill.depth, w.z);
+      return alongX(w.x0, w.x1, room.windowsill!.depth, w.z);
     }
     case 'clothShelf': {
-      const k = room.clothShelf;
+      const k = room.clothShelf!;
       return alongX(k.x0, k.x1, k.depth, k.height);
     }
   }
@@ -132,17 +133,17 @@ function perch(room: RoomDef, f: Furniture, cx: number, cy: number): P3 {
 function frontOf(room: RoomDef, f: Furniture): { face: 'x' | 'y'; plane: number } {
   switch (f) {
     case 'bookshelf':
-      return { face: 'x', plane: room.bookshelf.depth };
+      return { face: 'x', plane: room.bookshelf!.depth };
     case 'sofa':
-      return { face: 'x', plane: room.sofa.depth };
+      return { face: 'x', plane: room.sofa!.depth };
     case 'toyShelf':
-      return { face: 'y', plane: room.toyShelf.depth };
+      return { face: 'y', plane: room.toyShelf!.depth };
     case 'mugShelf':
-      return { face: 'y', plane: room.mugShelf.depth };
+      return { face: 'y', plane: room.mugShelf!.depth };
     case 'windowsill':
-      return { face: 'y', plane: room.windowsill.depth };
+      return { face: 'y', plane: room.windowsill!.depth };
     case 'clothShelf':
-      return { face: 'y', plane: room.clothShelf.depth };
+      return { face: 'y', plane: room.clothShelf!.depth };
   }
 }
 

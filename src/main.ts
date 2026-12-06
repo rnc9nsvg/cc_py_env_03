@@ -1,15 +1,16 @@
 import './style.css';
 import { CONFIG } from './config';
-import { KIND_NAME, ROOM, spotOf } from './data/room';
+import { KIND_NAME, ROOMS, spotOf } from './data/room';
 import { installPointer } from './input/pointer';
 import { project } from './iso/project';
-import { createRng, randomSeed } from './lib/rng';
+import { randomSeed } from './lib/rng';
 import { isSoundOn, play, setSoundOn, unlock } from './sound';
 import { birdPose } from './state/bird';
 import { catPose } from './state/cat';
-import { addTrash, floorPose, fold, initialState, insertBook, isClean, isSpread, kindOf, liftOut, locate, placeOnFloor, putInSpot, storedPose, throwAway } from './state/room';
-import { isVisiting, visitNow, visitTick, type Visit, type VisitConfig } from './state/visit';
-import type { Kind, RoomState, TrashKind } from './types';
+import { callNow, makeHouse, tickHome, type Home } from './state/house';
+import { floorPose, fold, insertBook, isClean, isSpread, kindOf, liftOut, locate, messCount, placeOnFloor, putInSpot, throwAway } from './state/room';
+import { isVisiting, type VisitConfig } from './state/visit';
+import type { Kind, Pose, RoomState, TrashKind } from './types';
 import { clampCamera, edgePush, initialCamera, panBy, viewOf, zoomAround, type Camera } from './view/camera';
 import { roomViewBox } from './view/layout';
 import { renderScene, type Anim, type Toss } from './view/render';
@@ -22,8 +23,10 @@ const toastEl = $<HTMLElement>('#toast');
 const messBtn = $<HTMLButtonElement>('#mess');
 const soundBtn = $<HTMLButtonElement>('#sound');
 const fitBtn = $<HTMLButtonElement>('#fit');
+const roomsEl = $<HTMLElement>('#rooms');
 
-// URL：?seed=数字 で同じ散らかり方、?wait=秒 できれいになってから散らかしに来るまでの時間、?who=cat か bird で来る動物を決める（確かめる用）
+// URL：?seed=数字 で同じ散らかり方、?room=部屋の id で開く部屋、?wait=秒 できれいになってから散らかしに来るまでの時間、
+// ?who=cat か bird で来る動物を決める（確かめる用）
 const url = new URL(window.location.href);
 const seedParam = Number(url.searchParams.get('seed'));
 const seed = Number.isInteger(seedParam) && seedParam > 0 ? seedParam : randomSeed();
@@ -42,12 +45,12 @@ const visitCfg: VisitConfig = {
 };
 $<HTMLElement>('#seed').textContent = String(seed);
 
-let state: RoomState = initialState(ROOM, seed);
-let visit: Visit = { mode: 'rest' };
-let birdVisits = 0;
-const visitRng = createRng(seed ^ 0x5bd1e995);
+// 家の部屋。見ていない部屋にも時間を進めるので、ほかの部屋を片付けている間に、その部屋も散らかっていく
+const homes: Home[] = makeHouse(ROOMS, seed);
+const roomParam = homes.findIndex((h) => h.room.id === url.searchParams.get('room'));
+/** いま見ている部屋 */
+let home: Home = homes[Math.max(0, roomParam)] as Home;
 const anims = new Map<string, Anim>();
-const doneSteps = new Set<string>();
 /** ゴミ箱に吸い込まれている途中のゴミと、最後にゴミ箱に入った時刻 */
 let tosses: Toss[] = [];
 let binBump: number | null = null;
@@ -57,7 +60,7 @@ let cleanAt: number | null = null;
 let dirty = true;
 
 // 部屋の拡大・移動（カメラ）。拡大・移動は viewBox を変えるだけ（部屋を描き直さない）
-const FULL = roomViewBox(ROOM);
+let FULL = roomViewBox(home.room);
 const MAX_ZOOM = CONFIG.view.maxZoom;
 let cam: Camera = initialCamera(FULL);
 let aspect = FULL.w / FULL.h;
@@ -111,19 +114,19 @@ function renderInfo(): void {
   const id = drag?.id ?? selected;
   let text = '物をつまんで、あるべき場所へ。ゴミはゴミ箱へ';
   if (id) {
-    const k = kindOf(ROOM, state, id);
-    const t = state.trash[id];
+    const k = kindOf(home.room, home.state, id);
+    const t = home.state.trash[id];
     if (t) text = `${TRASH_NAME[t.kind]}：ゴミ箱へ`;
-    else if (k === 'cloth' && isSpread(state, id)) text = '服：タップしてたたんでから、服の棚へ';
+    else if (k === 'cloth' && isSpread(home.state, id)) text = '服：タップしてたたんでから、服の棚へ';
     else if (k && k !== 'trash') text = HINT[k];
   }
   if (infoEl.textContent !== text) infoEl.textContent = text;
 }
 
 function setState(next: RoomState): void {
-  const was = isClean(state);
-  state = next;
-  if (!was && isClean(state)) {
+  const was = isClean(home.state);
+  home.state = next;
+  if (!was && isClean(home.state)) {
     cleanAt = performance.now();
     toast('きれいになった');
   }
@@ -133,7 +136,7 @@ function setState(next: RoomState): void {
 let liftMemo: { id: string; base: RoomState; view: RoomState } | null = null;
 /** id の物をつまんでいるあいだの部屋（山から抜いたら、上に乗っていた物は落ちている） */
 function lifted(id: string): RoomState {
-  if (!liftMemo || liftMemo.id !== id || liftMemo.base !== state) liftMemo = { id, base: state, view: liftOut(ROOM, state, id) };
+  if (!liftMemo || liftMemo.id !== id || liftMemo.base !== home.state) liftMemo = { id, base: home.state, view: liftOut(home.room, home.state, id) };
   return liftMemo.view;
 }
 
@@ -143,7 +146,7 @@ function tumble(prev: RoomState, next: RoomState, now: number): void {
     const q = prev.floor[id];
     if (!q || anims.has(id) || q.z - p.z < 0.01) continue;
     const dur = CONFIG.feel.tumbleMs * Math.sqrt(Math.max(0.25, q.z - p.z));
-    anims.set(id, { kind: 'fall', from: floorPose(ROOM, prev, id, q), start: now, dur });
+    anims.set(id, { kind: 'fall', from: floorPose(home.room, prev, id, q), start: now, dur });
     play('drop', dur / 1000);
   }
 }
@@ -158,7 +161,7 @@ function pop(id: string): void {
 }
 
 function floorTurn(id: string): boolean {
-  const l = locate(state, id);
+  const l = locate(home.state, id);
   return l.at === 'floor' ? l.pos.turn : false;
 }
 
@@ -169,15 +172,15 @@ function whyText(t: Target): string | null {
   if (t.why === 'taken') return 'ここはもう入ってる';
   if (t.why === 'spread') return 'たたんでからしまう';
   if (t.kind === 'level') return 'ここは本の段';
-  const sp = spotOf(ROOM, t.spot);
+  const sp = spotOf(home.room, t.spot);
   return sp ? `ここは${KIND_NAME[sp.kind]}の場所` : null;
 }
 
 /** 広げてある服をたたむ（タップしたとき）。たためたら true */
 function foldCloth(id: string): boolean {
-  if (!isSpread(state, id) || locate(state, id).at !== 'floor') return false;
+  if (!isSpread(home.state, id) || locate(home.state, id).at !== 'floor') return false;
   selected = null;
-  setState(fold(ROOM, state, id));
+  setState(fold(home.room, home.state, id));
   pop(id);
   play('fold');
   return true;
@@ -185,10 +188,10 @@ function foldCloth(id: string): boolean {
 
 /** ゴミをゴミ箱に捨てる。離した所（タップで捨てたときは、床のゴミの所）から、ゴミ箱に吸い込まれていく */
 function toss(id: string, from: { X: number; Y: number } | null): void {
-  const trash = state.trash[id];
-  const l = locate(state, id);
+  const trash = home.state.trash[id];
+  const l = locate(home.state, id);
   const start = from ?? (l.at === 'floor' ? { X: project(l.pos.x, l.pos.y, l.pos.z)[0], Y: project(l.pos.x, l.pos.y, l.pos.z)[1] } : null);
-  setState(throwAway(ROOM, state, id));
+  setState(throwAway(home.room, home.state, id));
   if (!trash || !start) return;
   const dur = CONFIG.feel.tossMs;
   tosses.push({ trash, from: start, start: performance.now(), dur });
@@ -199,7 +202,7 @@ function drop(id: string, t: Target, from: { X: number; Y: number } | null): voi
   selected = null;
   if (t.kind === 'level' || t.kind === 'spot') {
     if (t.ok) {
-      setState(t.kind === 'level' ? insertBook(ROOM, state, id, t.level, t.index) : putInSpot(ROOM, state, id, t.spot));
+      setState(t.kind === 'level' ? insertBook(home.room, home.state, id, t.level, t.index) : putInSpot(home.room, home.state, id, t.spot));
       pop(id);
       play('put');
       return;
@@ -207,7 +210,7 @@ function drop(id: string, t: Target, from: { X: number; Y: number } | null): voi
     // しまえない所で離したら、その前の床に落ちる（失敗っぽい音は鳴らさない。床の音だけ）
     const msg = whyText(t);
     if (msg) toast(msg);
-    setState(placeOnFloor(ROOM, state, id, t.below.x, t.below.y, floorTurn(id)));
+    setState(placeOnFloor(home.room, home.state, id, t.below.x, t.below.y, floorTurn(id)));
     settle(id);
     play('floor');
     return;
@@ -216,7 +219,7 @@ function drop(id: string, t: Target, from: { X: number; Y: number } | null): voi
     if (t.ok) toss(id, from);
     return;
   }
-  setState(placeOnFloor(ROOM, state, id, t.x, t.y, floorTurn(id)));
+  setState(placeOnFloor(home.room, home.state, id, t.x, t.y, floorTurn(id)));
   settle(id);
   play('floor');
 }
@@ -229,8 +232,8 @@ const pointer = installPointer(svg, {
     dirty = true;
   },
   fold: foldCloth,
-  pickAt: (X, Y, tol, floorTol) => pickAt(ROOM, state, X, Y, tol, floorTol),
-  targetAt: (id, X, Y, snap) => targetAt(ROOM, lifted(id), id, X, Y, snap),
+  pickAt: (X, Y, tol, floorTol) => pickAt(home.room, home.state, X, Y, tol, floorTol),
+  targetAt: (id, X, Y, snap) => targetAt(home.room, lifted(id), id, X, Y, snap),
   dragMove: (id, X, Y, lift, target) => {
     drag = { id, X, Y, lift, target };
     dirty = true;
@@ -302,54 +305,76 @@ soundBtn.addEventListener('click', () => {
 });
 renderSoundBtn();
 
-/** 猫・鳥の計画のうち、時間が来た分を進める（物を落とす・ゴミを置く） */
-function runVisitSteps(now: number): void {
-  if (visit.mode === 'cat') {
-    const plan = visit.plan;
-    for (const st of plan.steps) {
-      const key = `cat${plan.start}:${st.id}`;
-      if (st.at > now || doneSteps.has(key)) continue;
-      doneSteps.add(key);
-      const l = locate(state, st.id);
-      // もうそこに無い物や、つまんでいる物は落とさない
-      const same = st.from.at === 'shelf' ? l.at === 'shelf' && l.level === st.from.level : l.at === 'spot' && l.spot === st.from.spot;
-      if (!same || drag?.id === st.id) continue;
-      const from = storedPose(ROOM, state, st.id);
-      if (!from) continue;
-      if (selected === st.id) selected = null;
-      // 服は広がって落ちる
-      setState(placeOnFloor(ROOM, state, st.id, st.to.x, st.to.y, st.to.turn, st.to.spread));
-      anims.set(st.id, { kind: 'fall', from, start: now, dur: CONFIG.feel.fallMs });
-      play('drop', CONFIG.feel.fallMs / 1000);
-    }
+/** 見ている部屋で、猫が落とした物・鳥が置いたゴミに、落ちる動きと音をつける */
+function showFalls(falls: readonly { id: string; from: Pose }[], now: number): void {
+  for (const f of falls) {
+    if (selected === f.id) selected = null;
+    anims.set(f.id, { kind: 'fall', from: f.from, start: now, dur: CONFIG.feel.fallMs });
+    play('drop', CONFIG.feel.fallMs / 1000);
+    dirty = true;
   }
-  if (visit.mode === 'bird') {
-    const plan = visit.plan;
-    for (const st of plan.steps) {
-      const key = `bird${plan.start}:${st.trash.id}`;
-      if (st.at > now || doneSteps.has(key)) continue;
-      doneSteps.add(key);
-      const b = birdPose(plan, st.at);
-      setState(addTrash(ROOM, state, st.trash, st.to.x, st.to.y, st.to.turn));
-      anims.set(st.trash.id, { kind: 'fall', from: { x: b.x, y: b.y, z: b.z, face: 'y', lying: false }, start: now, dur: CONFIG.feel.fallMs });
-      play('drop', CONFIG.feel.fallMs / 1000);
-    }
-  }
-}
-
-/** 猫か鳥が来るのを始める・終える（visitTick と「散らかす」ボタンの両方から） */
-function applyVisit(r: { visit: Visit; started?: Visit }): void {
-  if (r.started?.mode === 'bird') birdVisits++;
-  if (r.visit !== visit) dirty = true;
-  visit = r.visit;
-  messBtn.disabled = isVisiting(visit);
 }
 
 messBtn.addEventListener('click', () => {
-  applyVisit(visitNow(ROOM, state, visit, performance.now(), visitRng, visitCfg, drag?.id ?? null, `bird${birdVisits + 1}`));
+  if (callNow(home, performance.now(), visitCfg, drag?.id ?? null)) dirty = true;
+  messBtn.disabled = isVisiting(home.visit);
 });
 
-let shown: RoomState = state;
+// 部屋ボタン：押した部屋を見る。ボタンには、その部屋の床に出ている物とゴミの数を出す
+const roomBtns = homes.map((h, i) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'room-btn';
+  b.innerHTML = `<span class="name"></span><span class="n" aria-hidden="true"></span>`;
+  (b.querySelector('.name') as HTMLElement).textContent = h.room.name;
+  b.addEventListener('click', () => goRoom(i));
+  roomsEl.append(b);
+  return b;
+});
+const shownCount: (number | null)[] = homes.map(() => null);
+
+function renderRoomBtns(): void {
+  homes.forEach((h, i) => {
+    const b = roomBtns[i] as HTMLButtonElement;
+    const on = h === home;
+    if (b.getAttribute('aria-pressed') !== String(on)) b.setAttribute('aria-pressed', String(on));
+    const n = messCount(h.state);
+    if (shownCount[i] === n) return;
+    shownCount[i] = n;
+    const el = b.querySelector('.n') as HTMLElement;
+    el.textContent = n === 0 ? '✓' : String(n);
+    b.classList.toggle('clean', n === 0);
+    b.setAttribute('aria-label', `${h.room.name}（${n === 0 ? 'きれい' : `床に${n}個`}）`);
+  });
+}
+
+/** i 番目の部屋に移る。つまんでいた物・選んでいた物はやめて、部屋全体が見える大きさから */
+function goRoom(i: number): void {
+  const next = homes[i];
+  if (!next || next === home) return;
+  pointer.cancel();
+  drag = null;
+  selected = null;
+  liftMemo = null;
+  anims.clear();
+  tosses = [];
+  binBump = null;
+  cleanAt = null;
+  toastEl.classList.remove('on');
+  home = next;
+  shown = home.state;
+  FULL = roomViewBox(home.room);
+  camAnim = null;
+  cam = initialCamera(FULL);
+  measure();
+  messBtn.disabled = isVisiting(home.visit);
+  url.searchParams.set('room', home.room.id);
+  window.history.replaceState(null, '', url);
+  renderRoomBtns();
+  dirty = true;
+}
+
+let shown: RoomState = home.state;
 let lastNow = performance.now();
 
 function frame(now: number): void {
@@ -357,11 +382,21 @@ function frame(now: number): void {
   lastNow = now;
   stepCamAnim(now);
   edgePan(dt);
-  applyVisit(visitTick(ROOM, state, visit, now, visitRng, visitCfg, drag?.id ?? null, `bird${birdVisits + 1}`));
-  runVisitSteps(now);
+  // 家のどの部屋にも時間を進める（見ていない部屋は、動きも音もなしで散らかる）
+  for (const h of homes) {
+    const looking = h === home;
+    const r = tickHome(h, now, visitCfg, looking ? (drag?.id ?? null) : null);
+    if (!looking) continue;
+    showFalls(r.falls, now);
+    if (r.changed) {
+      dirty = true;
+      messBtn.disabled = isVisiting(h.visit);
+    }
+  }
+  renderRoomBtns();
 
   // つまんでいる物は部屋から抜いて描く（山の上の物は落ちる）
-  const view = drag ? lifted(drag.id) : state;
+  const view = drag ? lifted(drag.id) : home.state;
   if (view !== shown) {
     tumble(shown, view, now);
     shown = view;
@@ -377,15 +412,16 @@ function frame(now: number): void {
     dirty = true;
   }
   const sparkling = cleanAt !== null && now - cleanAt < 1500;
-  const moving = isVisiting(visit);
+  const moving = isVisiting(home.visit);
   // ゆれ終わったあとにもう一度描いて、まっすぐに戻す
   const tossing = tosses.length > 0 || (binBump !== null && now - binBump <= CONFIG.feel.binWobbleMs + 100);
   if (dirty || anims.size > 0 || moving || sparkling || tossing) {
-    svg.innerHTML = renderScene(ROOM, view, {
+    const visit = home.visit;
+    svg.innerHTML = renderScene(home.room, view, {
       now,
       drag,
       selected,
-      cat: catPose(ROOM, visit.mode === 'cat' ? visit.plan : null, now, CONFIG.cat),
+      cat: catPose(home.room, visit.mode === 'cat' ? visit.plan : null, now, CONFIG.cat),
       bird: visit.mode === 'bird' ? birdPose(visit.plan, now) : null,
       anims,
       cleanAt,

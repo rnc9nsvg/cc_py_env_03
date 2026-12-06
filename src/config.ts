@@ -1,7 +1,7 @@
 /**
  * 調整用の数値はぜんぶここに置く。
  * 触ってみて「吸い付きが弱い」「猫が来るのが早すぎる」などがあったら、ここを変える。
- * 部屋の形や物の数は data/room.json にある。
+ * 部屋の形や物の数は data/rooms/*.json（部屋ごと）、物の形と大きさは data/shapes.json にある。
  */
 export const CONFIG = {
   /** 手触り */
@@ -45,7 +45,7 @@ export const CONFIG = {
     toastMs: 2200,
   },
 
-  /** 猫か鳥が散らかしに来る */
+  /** 猫か鳥が散らかしに来る（部屋ごとに。見ていない部屋にも来る） */
   visit: {
     /** 部屋が全部きれいになってから、散らかしに来るまでの秒数（この範囲でランダム） */
     waitSec: [5, 10] as [number, number],
@@ -91,7 +91,7 @@ export const CONFIG = {
     dwellMs: 650,
   },
 
-  /** 部屋を開いたときの散らかり方。床に出す数は data/room.json の start */
+  /** 部屋を開いたときの散らかり方。床に出す数は data/rooms/*.json の start。部屋ごとに変えるときは、その部屋の pile に書く（そっちが先） */
   pile: {
     /** 床に作る山の数（この範囲でランダム） */
     count: [5, 7] as [number, number],
