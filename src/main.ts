@@ -104,7 +104,7 @@ const HINT: Record<Kind, string> = {
   plant: '植木鉢：窓辺の空いている所へ',
   cloth: '服：洗濯かごの空いている所へ',
 };
-const TRASH_NAME: Record<TrashKind, string> = { paper: '紙くず', can: '空き缶', bottle: 'ペットボトル', snack: 'お菓子の袋', twig: '小枝', leaf: '葉っぱ' };
+const TRASH_NAME: Record<TrashKind, string> = { paper: '紙くず', snack: 'お菓子の袋', twig: '小枝', leaf: '葉っぱ' };
 
 /** 選んでいる・つまんでいる物の説明（画面の下） */
 function renderInfo(): void {
@@ -176,7 +176,6 @@ function toss(id: string, from: { X: number; Y: number } | null): void {
   const dur = CONFIG.feel.tossMs;
   tosses.push({ trash, from: start, start: performance.now(), dur });
   play('bin', dur / 1000);
-  if (trash.kind === 'can' || trash.kind === 'bottle') play('clink', dur / 1000 + 0.02);
   window.setTimeout(() => buzz(CONFIG.sound.vibrate.bin), dur);
 }
 

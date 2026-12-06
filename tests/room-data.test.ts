@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CAT_H, checkRoom, levelCapacity, ROOM, spotsOf } from '../src/data/room';
+import { BOOK_GAP, CAT_H, checkRoom, innerRange, levelCapacity, ROOM, spotsOf } from '../src/data/room';
 import type { RoomDef } from '../src/types';
 
 const clone = (): RoomDef => JSON.parse(JSON.stringify(ROOM)) as RoomDef;
@@ -10,8 +10,9 @@ describe('data/room.json', () => {
     expect(checkRoom(ROOM)).toEqual([]);
   });
 
-  it('ゴミ屋敷の部屋：本棚5段・本44冊（全部同じ形）、おもちゃ棚9マス・おもちゃ8個、マグの棚4か所・マグ4個、ソファ3席・クッション3個', () => {
-    expect(ROOM.bookshelf.levels).toHaveLength(5);
+  it('ゴミ屋敷の部屋：本棚4段（1段15冊）・本44冊（全部同じ形）、おもちゃ棚9マス・おもちゃ8個、マグの棚4か所・マグ4個、ソファ3席・クッション3個', () => {
+    expect(ROOM.bookshelf.levels).toHaveLength(4);
+    expect(levelCapacity(ROOM)).toBe(15);
     const books = ROOM.items.filter((it) => ROOM.shapes[it.shape].kind === 'book');
     expect(books).toHaveLength(44);
     expect(new Set(books.map((b) => b.shape))).toEqual(new Set(['book']));
@@ -35,9 +36,9 @@ describe('data/room.json', () => {
     expect(ROOM.items.filter((it) => it.shape === 'socks')).toHaveLength(2);
   });
 
-  it('最初に床に出すのは66個：本24・おもちゃ6・マグ3・クッション2・植木鉢1・服4・ゴミ26', () => {
+  it('最初に床に出すのは70個：本24・おもちゃ6・マグ3・クッション2・植木鉢1・服4・ゴミ30', () => {
     const { _comment, ...start } = ROOM.start as typeof ROOM.start & { _comment?: string };
-    expect(start).toEqual({ book: 24, toy: 6, mug: 3, cushion: 2, plant: 1, cloth: 4, trash: 26 });
+    expect(start).toEqual({ book: 24, toy: 6, mug: 3, cushion: 2, plant: 1, cloth: 4, trash: 30 });
   });
 
   it('ラグはない（片付けに関係しないので、なくした）', () => {
@@ -47,6 +48,14 @@ describe('data/room.json', () => {
   it('本はどの段にも入る高さで、本棚全体に入りきる', () => {
     for (const lv of ROOM.bookshelf.levels) expect(ROOM.shapes.book.h).toBeLessThanOrEqual(lv.h);
     expect(levelCapacity(ROOM) * ROOM.bookshelf.levels.length).toBeGreaterThanOrEqual(count(ROOM, 'book'));
+  });
+
+  it('本棚の段の幅は、本がちょうど入る幅：満杯にしても、段のはしに本が入らないすき間が残らない', () => {
+    const [a, b] = innerRange(ROOM);
+    const n = levelCapacity(ROOM);
+    const used = n * ROOM.shapes.book.w + (n - 1) * BOOK_GAP;
+    expect(b - a - used).toBeGreaterThanOrEqual(-1e-9);
+    expect(b - a - used).toBeLessThan(0.01);
   });
 
   it('置き場の id は重ならない', () => {

@@ -161,8 +161,8 @@ export interface FloorPos {
   turn: boolean;
 }
 
-/** ゴミの種類。紙くず・空き缶・ペットボトル・お菓子の袋は最初から床にある。小枝・葉っぱは鳥が持ってくる */
-export type TrashKind = 'paper' | 'can' | 'bottle' | 'snack' | 'twig' | 'leaf';
+/** ゴミの種類。紙くず・お菓子の袋は最初から床にある。小枝・葉っぱは鳥が持ってくる */
+export type TrashKind = 'paper' | 'snack' | 'twig' | 'leaf';
 
 export interface TrashDef {
   id: string;
