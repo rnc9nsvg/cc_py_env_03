@@ -48,7 +48,7 @@ h1 span,
 }
 .tools {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 10px;
 }
 /* 「散らかす」：猫か鳥をすぐ呼ぶ。来ている間は押せない */
@@ -80,23 +80,89 @@ h1 span,
   opacity: 0.55;
   cursor: default;
 }
+/* 「音」：音と振動を消す・つける */
+.round {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+  background: #fffaf0;
+  border: 1.5px solid #d9b27a;
+  border-radius: 999px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.round svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.round .spk {
+  fill: currentColor;
+}
+.round .mute,
+.round.off .wave {
+  display: none;
+}
+.round.off .mute {
+  display: inline;
+}
+.round.off {
+  color: var(--mute);
+}
+.round:hover,
+.fit:hover {
+  border-color: var(--hot);
+}
+.round:focus-visible,
+.fit:focus-visible {
+  outline: 2px solid var(--hot);
+  outline-offset: 2px;
+}
+/* 部屋は、見出しと下の説明のあいだいっぱいに広げる（拡大したときに、上下の空きも使えるように） */
 .stage {
   flex: 1;
+  position: relative;
   display: flex;
-  align-items: center;
-  justify-content: center;
   padding: 0 8px;
   min-height: 0;
+  touch-action: none;
 }
 #room {
   display: block;
+  flex: 1;
   width: 100%;
-  max-width: 1100px;
-  height: auto;
-  max-height: calc(100dvh - 92px);
+  height: 100%;
+  min-width: 0;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
+}
+/* 「全体」：拡大しているときだけ出る。部屋全体に戻す */
+.fit {
+  position: absolute;
+  right: 16px;
+  bottom: 8px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+  background: rgba(255, 250, 240, 0.92);
+  border: 1.5px solid #d9b27a;
+  border-radius: 999px;
+  padding: 4px 14px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.fit[hidden] {
+  display: none;
 }
 .info {
   margin: 0;
@@ -193,4 +259,34 @@ h1 span,
 #toast.on {
   opacity: 1;
   transform: translate(-50%, 0);
+}
+
+/* 幅のせまいスマホ：見出しの（仮）を省いて、ボタンが並ぶようにする */
+@media (max-width: 400px) {
+  h1 span {
+    display: none;
+  }
+  .tools {
+    gap: 8px;
+  }
+}
+/* 横向きで背の低い画面：見出しと下の説明を小さくして、部屋に使える高さを増やす */
+@media (max-height: 500px) and (orientation: landscape) {
+  .top {
+    padding: 4px 16px 0;
+  }
+  h1 {
+    font-size: 15px;
+  }
+  .mess {
+    padding: 2px 12px;
+  }
+  .round {
+    width: 28px;
+    height: 28px;
+  }
+  .info {
+    padding: 2px 16px 4px;
+    font-size: 12px;
+  }
 }

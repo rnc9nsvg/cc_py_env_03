@@ -3,7 +3,7 @@ import { CAT_H, itemOf, sillRange, spotOf, spotsOf, toyCell } from '../data/room
 import { project } from '../iso/project';
 import type { P3 } from '../state/cat';
 import { BOOK_INSET, boxAt, CAT_BODY, extentOf, floorPose, innerRange, insertBook, rowSlots, trashExtent, type Box } from '../state/room';
-import type { Pose, RoomDef, RoomState, Spot } from '../types';
+import type { Pose, RoomDef, RoomState, Spot, TrashDef } from '../types';
 import { FLOOR_THICK } from './layout';
 import { box, flatCircle, floorShadow, poly, rectX, rectY, shade, xy } from './iso-svg';
 import { ghostItem, itemSvg, trashSvg } from './items';
@@ -17,15 +17,28 @@ export type Anim =
   /** しまった・置いた直後に、少し上から吸い付くように下りる */
   | { kind: 'settle'; start: number; dur: number };
 
+/** ゴミ箱に捨てたゴミが、吸い込まれていく途中。from は離したときにゴミが描かれていた所（SVG の座標） */
+export interface Toss {
+  trash: TrashDef;
+  from: { X: number; Y: number };
+  start: number;
+  dur: number;
+}
+
 export interface SceneUi {
   now: number;
-  drag: { id: string; X: number; Y: number; target: Target } | null;
+  /** ドラッグ中の物。X, Y は指（カーソル）の位置、lift は物を浮かせて描く高さ（どれも SVG の単位） */
+  drag: { id: string; X: number; Y: number; lift: number; target: Target } | null;
   selected: string | null;
   cat: P3 & { paw: boolean };
   bird: (P3 & { right: boolean; alpha: number; peep: boolean }) | null;
   anims: ReadonlyMap<string, Anim>;
   /** 部屋がきれいになった時刻（きらっと光らせる） */
   cleanAt: number | null;
+  /** ゴミ箱に吸い込まれている途中のゴミ */
+  tosses: readonly Toss[];
+  /** 最後にゴミがゴミ箱に入った時刻（ゴミ箱をゆらす） */
+  binBump: number | null;
 }
 
 const C = {
@@ -341,15 +354,25 @@ function birdSvg(b: P3 & { right: boolean; alpha: number }, now: number): string
   );
 }
 
-function binSvg(room: RoomDef, hot: boolean): string {
+/** ゴミが入ったあと、ゴミ箱がゆれる角度（度）。ゆれていなければ 0 */
+export function binWobble(bump: number | null, now: number): number {
+  if (bump === null) return 0;
+  const u = (now - bump) / CONFIG.feel.binWobbleMs;
+  if (u < 0 || u >= 1) return 0;
+  return CONFIG.feel.binWobbleDeg * Math.sin(u * Math.PI * 3) * (1 - u);
+}
+
+function binSvg(room: RoomDef, hot: boolean, deg: number): string {
   const S = CONFIG.view.unitPx;
   const { x, y, r, h } = room.bin;
   const [X, Y] = xy(x, y, 0);
   const rx = r * S * 1.2247;
   const ry = r * S * 0.7071;
   const H = h * S;
+  // ゆれるときは、底の真ん中を軸にかたむける
+  const rot = deg ? ` transform="rotate(${deg.toFixed(2)} ${X} ${Y})"` : '';
   return (
-    `<g class="bin${hot ? ' hot' : ''}">` +
+    `<g class="bin${hot ? ' hot' : ''}"${rot}>` +
     `<rect x="${X - rx}" y="${Y - H}" width="${rx * 2}" height="${H}" fill="${C.bin}"/>` +
     `<ellipse cx="${X}" cy="${Y}" rx="${rx}" ry="${ry}" fill="${C.bin}"/>` +
     `<ellipse class="rim" cx="${X}" cy="${Y - H}" rx="${rx}" ry="${ry}" fill="#b5bcc4"/>` +
@@ -478,7 +501,7 @@ function scene(room: RoomDef, s: RoomState, ui: SceneUi): Drawable[] {
     { box: { x0: t.x0, y0: 0, z0: 0, x1: t.x1, y1: t.depth, z1: t.height }, layer: 0, svg: toyShelf(room, s, ui) },
     { box: { x0: m.x0, y0: 0, z0: m.z - 0.15, x1: m.x1, y1: m.depth, z1: m.z + m.board * 2 + m.gap + 0.15 }, layer: 0, svg: mugShelf(room, s, ui) },
     { box: { x0: 0, y0: f.y0, z0: 0, x1: f.depth, y1: f.y1, z1: f.backH }, layer: 0, svg: sofa(room, s, ui) },
-    { box: { x0: bin.x - bin.r, y0: bin.y - bin.r, z0: 0, x1: bin.x + bin.r, y1: bin.y + bin.r, z1: bin.h }, layer: 0, svg: binSvg(room, binHot) },
+    { box: { x0: bin.x - bin.r, y0: bin.y - bin.r, z0: 0, x1: bin.x + bin.r, y1: bin.y + bin.r, z1: bin.h }, layer: 0, svg: binSvg(room, binHot, binWobble(ui.binBump, ui.now)) },
     ...floorItems(room, s, ui),
     {
       box: { x0: c.x + CAT_BODY.x0, y0: c.y + CAT_BODY.y0, z0: c.z, x1: c.x + CAT_BODY.x1, y1: c.y + CAT_BODY.y1, z1: c.z + CAT_BODY.h },
@@ -516,7 +539,7 @@ function labels(ui: SceneUi): string {
 function dragSvg(room: RoomDef, s: RoomState, ui: SceneUi): string {
   const d = ui.drag;
   if (!d) return '';
-  const lift = CONFIG.feel.dragLiftPx;
+  const lift = d.lift;
   const t = s.trash[d.id];
   let inner = '';
   if (t) inner = trashSvg(t, 0, 0, 0, false);
@@ -554,6 +577,29 @@ function sparkles(room: RoomDef, ui: SceneUi): string {
     .join('');
 }
 
+/**
+ * ゴミ箱に吸い込まれていくゴミ。離した所からゴミ箱の口まで弧をえがいて飛んで、口に入りながら小さく・薄くなる。
+ * 飛んでいるあいだはほかの物より上にあるので、いちばん上に描く
+ */
+function tossSvg(room: RoomDef, ui: SceneUi): string {
+  if (ui.tosses.length === 0) return '';
+  const bin = room.bin;
+  const [mx, my] = xy(bin.x, bin.y, bin.h);
+  let out = '';
+  for (const t of ui.tosses) {
+    const u = (ui.now - t.start) / t.dur;
+    if (u < 0 || u >= 1) continue;
+    const e = 1 - (1 - u) * (1 - u); // はじめ速く、口の近くでゆっくり
+    const arc = Math.sin(Math.PI * u) * Math.min(60, 18 + Math.abs(t.from.X - mx) * 0.25);
+    const X = t.from.X + (mx - t.from.X) * e;
+    const Y = t.from.Y + (my - t.from.Y) * e - arc;
+    const scale = 1 - 0.5 * e;
+    const alpha = u < 0.7 ? 1 : 1 - (u - 0.7) / 0.3;
+    out += `<g class="dragging" opacity="${alpha.toFixed(2)}" transform="translate(${X.toFixed(1)} ${Y.toFixed(1)}) scale(${scale.toFixed(3)})">${trashSvg(t.trash, 0, 0, 0, false)}</g>`;
+  }
+  return out;
+}
+
 export function renderScene(room: RoomDef, s: RoomState, ui: SceneUi): string {
   return (
     `<g class="static">${staticRoom(room)}${shadows(room, ui)}</g>` +
@@ -562,6 +608,7 @@ export function renderScene(room: RoomDef, s: RoomState, ui: SceneUi): string {
       .join('') +
     sparkles(room, ui) +
     labels(ui) +
+    tossSvg(room, ui) +
     dragSvg(room, s, ui)
   );
 }
