@@ -33,6 +33,8 @@ export interface PointerControl {
   refresh(): void;
   /** ドラッグ中なら、物が描かれている画面の位置（指で運んでいるときは、浮かせた物の位置） */
   dragClient(): { x: number; y: number } | null;
+  /** つまんでいる途中・2本指の途中をやめる（部屋を移るとき。運んでいた物はどこにも置かない） */
+  cancel(): void;
 }
 
 interface Press {
@@ -237,6 +239,11 @@ export function installPointer(svg: SVGSVGElement, host: PointerHost): PointerCo
     dragClient: () => {
       const p = dragging();
       return p ? { x: p.lx, y: p.ly - (p.touch ? F.dragLiftTouchPx : 0) } : null;
+    },
+    cancel: () => {
+      if (dragging()) host.dragEnd();
+      press = null;
+      pinch = null;
     },
   };
 }

@@ -126,6 +126,59 @@ h1 span,
   outline: 2px solid var(--hot);
   outline-offset: 2px;
 }
+/* 部屋ボタン：見出しの下に並べる。数は、その部屋の床に出ている物とゴミ（きれいなら ✓）。入りきらないときは横にスクロール */
+.rooms {
+  display: flex;
+  gap: 6px;
+  padding: 6px 16px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.rooms::-webkit-scrollbar {
+  display: none;
+}
+.room-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+  background: #fffaf0;
+  border: 1.5px solid #e3d6c4;
+  border-radius: 999px;
+  padding: 3px 6px 3px 12px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.room-btn .n {
+  min-width: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #f1e4cf;
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 20px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.room-btn.clean .n {
+  color: #4f8a4a;
+  background: #e3efd9;
+}
+.room-btn[aria-pressed='true'] {
+  border-color: var(--hot);
+  background: #ffe9c2;
+}
+.room-btn:hover {
+  border-color: var(--hot);
+}
+.room-btn:focus-visible {
+  outline: 2px solid var(--hot);
+  outline-offset: 2px;
+}
 /* 部屋は、見出しと下の説明のあいだいっぱいに広げる（拡大したときに、上下の空きも使えるように） */
 .stage {
   flex: 1;
@@ -284,6 +337,16 @@ h1 span,
   .round {
     width: 28px;
     height: 28px;
+  }
+  .rooms {
+    padding-top: 4px;
+  }
+  .room-btn {
+    padding: 1px 4px 1px 10px;
+    font-size: 12px;
+  }
+  .room-btn .n {
+    line-height: 18px;
   }
   .info {
     padding: 2px 16px 4px;

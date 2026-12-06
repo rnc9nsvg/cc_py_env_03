@@ -106,26 +106,45 @@ export interface BinDef {
   h: number;
 }
 
+/** 部屋を開いたときの散らかり方（山の積み方）のうち、部屋ごとに変えられるもの。ないものは src/config.ts の pile */
+export interface PileOverride {
+  count?: [number, number];
+  share?: number;
+  radius?: number;
+  maxHeight?: number;
+  gap?: number;
+}
+
+/**
+ * 部屋の定義（data/rooms/*.json と、共通の data/shapes.json）。
+ * 家具（本棚・おもちゃ棚・マグの棚・ソファ・窓辺・服の棚）は、ない部屋もある。窓・ゴミ箱・猫の休む場所はどの部屋にもある
+ */
 export interface RoomDef {
+  /** 部屋の id（URL の ?room= に使う） */
+  id: string;
+  /** 部屋の名前（部屋ボタンに出す） */
+  name: string;
   size: { w: number; d: number; h: number };
   shapes: Record<ShapeId, ShapeDef>;
-  bookshelf: BookshelfDef;
-  toyShelf: ToyShelfDef;
-  mugShelf: MugShelfDef;
-  sofa: SofaDef;
-  windowsill: WindowsillDef;
-  /** 服の棚（マグの棚の下の床）。たたんだ服をマスに1つずつ。形はおもちゃ棚と同じ */
-  clothShelf: ToyShelfDef;
+  bookshelf?: BookshelfDef;
+  toyShelf?: ToyShelfDef;
+  mugShelf?: MugShelfDef;
+  sofa?: SofaDef;
+  windowsill?: WindowsillDef;
+  /** 服の棚（右の壁ぞいの床）。たたんだ服をマスに1つずつ。形はおもちゃ棚と同じ */
+  clothShelf?: ToyShelfDef;
   bin: BinDef;
   window: { x0: number; x1: number; z0: number; z1: number };
   catRest: { x: number; y: number };
   /** 部屋を開いたときに床に散らかっている数 */
   start: Record<Kind | 'trash', number>;
+  /** 部屋を開いたときの山の積み方（ないものは src/config.ts の pile） */
+  pile?: PileOverride;
   items: ItemDef[];
 }
 
 /**
- * 決まった置き場（おもちゃ棚のマス・マグの棚・ソファの席・窓辺・服の棚のマス）。room.json から計算して作る。
+ * 決まった置き場（おもちゃ棚のマス・マグの棚・ソファの席・窓辺・服の棚のマス）。data/rooms/*.json から計算して作る。
  * 物は (x, y, z) を底の真ん中にして置く。
  */
 export interface Spot {

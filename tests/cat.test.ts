@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
-import { ROOM, sillRange, spotOf } from '../src/data/room';
+import { sillRange, spotOf } from '../src/data/room';
+import { ROOM } from './helpers';
 import { createRng } from '../src/lib/rng';
 import { catPose, FURNITURE_OF, planMess, type CatConfig, type Furniture } from '../src/state/cat';
 import { CAT_BODY, clampToFloor, floorRadius, locate } from '../src/state/room';

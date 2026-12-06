@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { BOOK_GAP, CAT_H, checkRoom, innerRange, levelCapacity, ROOM, spotsOf } from '../src/data/room';
+import { BOOK_GAP, CAT_H, checkRoom, innerRange, levelCapacity, spotsOf } from '../src/data/room';
+import { ROOM } from './helpers';
 import type { RoomDef } from '../src/types';
 
-const clone = (): RoomDef => JSON.parse(JSON.stringify(ROOM)) as RoomDef;
+const clone = (): typeof ROOM => JSON.parse(JSON.stringify(ROOM)) as typeof ROOM;
 const count = (r: RoomDef, kind: string) => r.items.filter((it) => r.shapes[it.shape].kind === kind).length;
 
-describe('data/room.json', () => {
+describe('data/rooms/living.json（リビング）', () => {
   it('問題なく読み込める', () => {
     expect(checkRoom(ROOM)).toEqual([]);
   });

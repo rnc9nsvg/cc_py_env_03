@@ -17,8 +17,8 @@ export type Target =
 /** 本棚の段の前の面（本が見えているところ）の四隅 */
 export function levelQuad(room: RoomDef, level: number): Pt[] {
   const sh = room.bookshelf;
-  const lv = sh.levels[level];
-  if (!lv) return [];
+  const lv = sh?.levels[level];
+  if (!sh || !lv) return [];
   const [a, b] = innerRange(room);
   const x = sh.depth;
   return [project(x, a, lv.z), project(x, b, lv.z), project(x, b, lv.z + lv.h), project(x, a, lv.z + lv.h)];
@@ -60,7 +60,7 @@ export function distToPoly(p: Pt, poly: readonly Pt[]): number {
 export function levelAt(room: RoomDef, X: number, Y: number, snap: number): number | null {
   let best: number | null = null;
   let bestD = Infinity;
-  room.bookshelf.levels.forEach((_, i) => {
+  room.bookshelf?.levels.forEach((_, i) => {
     const d = distToPoly([X, Y], levelQuad(room, i));
     if (d <= snap && d < bestD) {
       best = i;
@@ -72,7 +72,7 @@ export function levelAt(room: RoomDef, X: number, Y: number, snap: number): numb
 
 /** 段の中の、X の位置に差し込むと何番目になるか（excludeId の本は数えない） */
 export function insertIndex(room: RoomDef, s: RoomState, level: number, X: number, excludeId: string | null): number {
-  const y = yOnPlaneX(X, room.bookshelf.depth);
+  const y = yOnPlaneX(X, room.bookshelf?.depth ?? 0);
   const ids = (s.levels[level] ?? []).filter((id) => id !== excludeId);
   return rowSlots(room, ids).filter((sl) => (sl.y0 + sl.y1) / 2 > y).length;
 }
@@ -160,7 +160,7 @@ type Near = { kind: 'level'; level: number; d: number } | { kind: 'spot'; spot: 
 /** いちばん近い段か置き場（snap より遠ければ null）。同じ近さなら、その物が入る種類を先に */
 function nearestDest(room: RoomDef, s: RoomState, id: string, X: number, Y: number, snap: number): Near | null {
   const cands: Near[] = [];
-  room.bookshelf.levels.forEach((_, level) => cands.push({ kind: 'level', level, d: distToPoly([X, Y], levelQuad(room, level)) }));
+  room.bookshelf?.levels.forEach((_, level) => cands.push({ kind: 'level', level, d: distToPoly([X, Y], levelQuad(room, level)) }));
   for (const sp of spotsOf(room)) cands.push({ kind: 'spot', spot: sp, d: distToPoly([X, Y], spotQuad(sp)) });
   const near = cands.filter((n) => n.d <= snap).sort((a, b) => a.d - b.d || Number(fits(room, s, id, b)) - Number(fits(room, s, id, a)));
   return near[0] ?? null;
@@ -190,7 +190,8 @@ export function targetAt(room: RoomDef, s: RoomState, id: string, X: number, Y: 
   if (near && !fits(room, s, id, near) && frontIsFloor(room, s, id, X, Y)) return { kind: 'floor', ...floorAt(room, s, id, X, Y) };
   if (near?.kind === 'level') {
     const c = canPlace(room, s, id, { at: 'shelf', level: near.level });
-    const below = { x: room.bookshelf.depth, y: yOnPlaneX(X, room.bookshelf.depth) };
+    const depth = room.bookshelf?.depth ?? 0;
+    const below = { x: depth, y: yOnPlaneX(X, depth) };
     return { kind: 'level', level: near.level, index: insertIndex(room, s, near.level, X, id), ok: c.ok, ...(c.ok ? {} : { why: c.reason }), below };
   }
   if (near?.kind === 'spot') {

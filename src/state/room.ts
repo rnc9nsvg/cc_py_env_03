@@ -75,7 +75,7 @@ export function canPlace(room: RoomDef, s: RoomState, id: string, dest: Dest): P
   const sh = shapeOf(room, id);
   if (!sh || isTrash(s, id)) return { ok: false, reason: 'kind' };
   if (dest.at === 'shelf') {
-    if (sh.kind !== 'book' || !room.bookshelf.levels[dest.level]) return { ok: false, reason: 'kind' };
+    if (sh.kind !== 'book' || !room.bookshelf?.levels[dest.level]) return { ok: false, reason: 'kind' };
     const [a, b] = innerRange(room);
     const ids = (s.levels[dest.level] ?? []).filter((x) => x !== id);
     if (usedWidth(room, [...ids, id]) > b - a + 1e-9) return { ok: false, reason: 'full' };
@@ -189,9 +189,10 @@ export function storedPose(room: RoomDef, s: RoomState, id: string): Pose | null
   if (l.at === 'shelf') {
     const sh = room.shapes.book;
     const slot = rowSlots(room, s.levels[l.level] ?? [])[l.index];
-    const lv = room.bookshelf.levels[l.level];
-    if (!slot || !lv) return null;
-    return { x: room.bookshelf.depth - BOOK_INSET - sh.d / 2, y: (slot.y0 + slot.y1) / 2, z: lv.z, face: 'x', lying: false };
+    const bs = room.bookshelf;
+    const lv = bs?.levels[l.level];
+    if (!slot || !bs || !lv) return null;
+    return { x: bs.depth - BOOK_INSET - sh.d / 2, y: (slot.y0 + slot.y1) / 2, z: lv.z, face: 'x', lying: false };
   }
   if (l.at === 'spot') {
     const sp = spotOf(room, l.spot);
@@ -402,8 +403,8 @@ export function hiddenOnFloor(room: RoomDef, x: number, y: number, r: number): b
   const talls = [
     { x0: c.x + CAT_BODY.x0, x1: c.x + CAT_BODY.x1, y0: c.y + CAT_BODY.y0, y1: c.y + CAT_BODY.y1, h: CAT_BODY.h },
     { x0: b.x - b.r, x1: b.x + b.r, y0: b.y - b.r, y1: b.y + b.r, h: b.h },
-    { x0: k.x0, x1: k.x1, y0: 0, y1: k.depth, h: k.height },
   ];
+  if (k) talls.push({ x0: k.x0, x1: k.x1, y0: 0, y1: k.depth, h: k.height });
   const [x0, x1, y0, y1] = [x - r, x + r, y - r, y + r];
   return talls.some((t) => {
     if (x0 >= t.x1 || y0 >= t.y1) return false;
@@ -446,10 +447,15 @@ export function makeTrash(id: string, kind: TrashKind, rng: () => number): Trash
   return { id, kind, r: r[kind](), tint: rng() };
 }
 
+/** その部屋の山の積み方（src/config.ts の pile に、部屋ごとの pile を上書きしたもの） */
+export function pileOf(room: RoomDef): PileConfig {
+  return { ...CONFIG.pile, ...room.pile };
+}
+
 /** 部屋を開いたときの状態。同じシードなら同じ散らかり方になる。床に出す物とゴミの多くは、いくつかの山に積む */
-export function initialState(room: RoomDef, seed: number, cfg: PileConfig = CONFIG.pile): RoomState {
+export function initialState(room: RoomDef, seed: number, cfg: PileConfig = pileOf(room)): RoomState {
   const rng = createRng(seed);
-  const levels: string[][] = room.bookshelf.levels.map(() => []);
+  const levels: string[][] = (room.bookshelf?.levels ?? []).map(() => []);
   let s: RoomState = { levels, spots: {}, floor: {}, trash: {} };
   const ofKind = (k: Kind) => room.items.filter((it) => room.shapes[it.shape].kind === k);
 

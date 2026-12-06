@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ROOM } from '../src/data/room';
+import { ROOM } from './helpers';
 import { clampCamera, edgePush, initialCamera, panBy, viewOf, zoomAround } from '../src/view/camera';
 import { roomViewBox } from '../src/view/layout';
 
