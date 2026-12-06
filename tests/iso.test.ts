@@ -4,7 +4,7 @@ import { project, unproject, yOnPlaneX } from '../src/iso/project';
 import { addTrash, boxOf, initialState, innerRange, placeOnFloor, putInSpot, rowSlots, storedPose } from '../src/state/room';
 import type { RoomState } from '../src/types';
 import { roomViewBox } from '../src/view/layout';
-import { sortDrawables } from '../src/view/render';
+import { popMotion, sortDrawables } from '../src/view/render';
 import { binHit, floorBelow, insertIndex, levelAt, levelQuad, pickAt, spotQuad, targetAt } from '../src/view/targets';
 import { cleanRoom } from './helpers';
 
@@ -255,5 +255,24 @@ describe('描く順番', () => {
     const item = d('item', 5, 5, 0, 6, 6, 0.5, 1);
     const cat = d('cat', 5.5, 5.5, 0, 7, 6.5, 1.1, 2);
     expect(sortDrawables([cat, item]).map((x) => x.svg)).toEqual(['item', 'cat']);
+  });
+});
+
+describe('しまったときにポンと弾む', () => {
+  const a = { kind: 'pop', start: 1000, dur: 400 } as const;
+
+  it('上から下りてきて、弾んで、最後はもとの高さ・大きさにおさまる', () => {
+    expect(popMotion(a, 1000).lift).toBeGreaterThan(0.2);
+    expect(popMotion(a, 1000).scale).toBe(1);
+    const mid = [1200, 1250, 1300].map((t) => popMotion(a, t));
+    expect(Math.max(...mid.map((m) => m.lift))).toBeGreaterThan(0.05);
+    expect(Math.max(...mid.map((m) => m.scale))).toBeGreaterThan(1.05);
+    expect(popMotion(a, 1400)).toEqual({ lift: 0, scale: 1 });
+    expect(popMotion(a, 1395).scale).toBe(1);
+  });
+
+  it('ほかの動きのときや、動きがないときは何もしない', () => {
+    expect(popMotion(undefined, 0)).toEqual({ lift: 0, scale: 1 });
+    expect(popMotion({ kind: 'settle', start: 0, dur: 100 }, 50)).toEqual({ lift: 0, scale: 1 });
   });
 });

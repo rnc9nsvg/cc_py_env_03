@@ -4,7 +4,7 @@ import { KIND_NAME, ROOM, spotOf } from './data/room';
 import { installPointer } from './input/pointer';
 import { project } from './iso/project';
 import { createRng, randomSeed } from './lib/rng';
-import { buzz, isSoundOn, play, setSoundOn, unlock } from './sound';
+import { isSoundOn, play, setSoundOn, unlock } from './sound';
 import { birdPose } from './state/bird';
 import { catPose } from './state/cat';
 import { addTrash, floorPose, initialState, insertBook, isClean, kindOf, liftOut, locate, placeOnFloor, putInSpot, storedPose, throwAway } from './state/room';
@@ -151,6 +151,11 @@ function settle(id: string): void {
   anims.set(id, { kind: 'settle', start: performance.now(), dur: CONFIG.feel.settleMs });
 }
 
+/** しまったときに、ポンと弾む */
+function pop(id: string): void {
+  anims.set(id, { kind: 'pop', start: performance.now(), dur: CONFIG.feel.popMs });
+}
+
 function floorTurn(id: string): boolean {
   const l = locate(state, id);
   return l.at === 'floor' ? l.pos.turn : false;
@@ -177,7 +182,6 @@ function toss(id: string, from: { X: number; Y: number } | null): void {
   tosses.push({ trash, from: start, start: performance.now(), dur });
   play('bin', dur / 1000);
   if (trash.kind === 'can' || trash.kind === 'bottle') play('clink', dur / 1000 + 0.02);
-  window.setTimeout(() => buzz(CONFIG.sound.vibrate.bin), dur);
 }
 
 function drop(id: string, t: Target, from: { X: number; Y: number } | null): void {
@@ -185,9 +189,8 @@ function drop(id: string, t: Target, from: { X: number; Y: number } | null): voi
   if (t.kind === 'level' || t.kind === 'spot') {
     if (t.ok) {
       setState(t.kind === 'level' ? insertBook(ROOM, state, id, t.level, t.index) : putInSpot(ROOM, state, id, t.spot));
-      settle(id);
+      pop(id);
       play('put');
-      buzz(CONFIG.sound.vibrate.put);
       return;
     }
     // しまえない所で離したら、その前の床に落ちる（失敗っぽい音は鳴らさない。床の音だけ）
@@ -269,14 +272,15 @@ function stepCamAnim(now: number): void {
   if (drag) pointer.refresh();
 }
 
-// 音：ブラウザのきまりで、画面にさわってから鳴らせるようになる
-for (const type of ['pointerdown', 'pointerup', 'keydown'] as const) window.addEventListener(type, unlock, { passive: true });
+// 音：ブラウザのきまりで、画面にさわってから鳴らせるようになる。
+// 部屋の操作より先に呼ぶ（capture）ので、さわった1回目の音から鳴る
+for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'] as const) window.addEventListener(type, unlock, { capture: true, passive: true });
 
 function renderSoundBtn(): void {
   const isOn = isSoundOn();
   soundBtn.setAttribute('aria-pressed', String(isOn));
-  soundBtn.setAttribute('aria-label', isOn ? '音と振動を消す' : '音と振動を出す');
-  soundBtn.title = isOn ? '音と振動を消す' : '音と振動を出す';
+  soundBtn.setAttribute('aria-label', isOn ? '音を消す' : '音を出す');
+  soundBtn.title = isOn ? '音を消す' : '音を出す';
   soundBtn.classList.toggle('off', !isOn);
 }
 soundBtn.addEventListener('click', () => {

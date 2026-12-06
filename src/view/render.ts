@@ -14,8 +14,10 @@ import type { Target } from './targets';
 export type Anim =
   /** 棚や鳥から床に落ちている途中（山の下の物を抜いて、上の物が落ちるときも）。from は落ちる前の置き方 */
   | { kind: 'fall'; from: Pose; start: number; dur: number }
-  /** しまった・置いた直後に、少し上から吸い付くように下りる */
-  | { kind: 'settle'; start: number; dur: number };
+  /** 床に置いた直後に、少し上から吸い付くように下りる */
+  | { kind: 'settle'; start: number; dur: number }
+  /** しまった直後に、少し上から下りて、ポンと弾む */
+  | { kind: 'pop'; start: number; dur: number };
 
 /** ゴミ箱に捨てたゴミが、吸い込まれていく途中。from は離したときにゴミが描かれていた所（SVG の座標） */
 export interface Toss {
@@ -69,6 +71,25 @@ function settleLift(a: Anim | undefined, now: number): number {
   return CONFIG.feel.settleLift * (1 - u) * (1 - u);
 }
 
+/**
+ * しまった直後の動き。少し上から下りてきて（はじめの 35%）、小さく1回弾む。弾むときに少しふくらんで戻る。
+ * lift は z に足す高さ、scale は底の真ん中を中心にした大きさの倍率
+ */
+export function popMotion(a: Anim | undefined, now: number): { lift: number; scale: number } {
+  if (!a || a.kind !== 'pop') return { lift: 0, scale: 1 };
+  const F = CONFIG.feel;
+  const u = Math.min(1, Math.max(0, (now - a.start) / a.dur));
+  const land = 0.35;
+  if (u < land) {
+    const v = u / land;
+    return { lift: F.settleLift * (1 - v * v), scale: 1 };
+  }
+  const v = (u - land) / (1 - land);
+  const hop = v < 0.6 ? Math.sin((Math.PI * v) / 0.6) : 0;
+  const swell = v < 0.7 ? Math.sin((Math.PI * v) / 0.7) : 0;
+  return { lift: F.popBounce * hop, scale: 1 + (F.popScale - 1) * swell };
+}
+
 function staticRoom(room: RoomDef): string {
   const { w, d, h } = room.size;
   let s = '';
@@ -97,9 +118,17 @@ function staticRoom(room: RoomDef): string {
 function storedItem(room: RoomDef, ui: SceneUi, id: string, pose: Pose, at: 'shelf' | 'spot'): string {
   const it = itemOf(room, id);
   if (!it) return '';
-  const lift = settleLift(ui.anims.get(id), ui.now);
+  const a = ui.anims.get(id);
+  const pop = popMotion(a, ui.now);
+  const z = pose.z + settleLift(a, ui.now) + pop.lift;
   const cls = `item${ui.selected === id ? ' sel' : ''}`;
-  return `<g class="${cls}" data-id="${id}" data-at="${at}">${itemSvg(room, it, { ...pose, z: pose.z + lift })}</g>`;
+  let tf = '';
+  if (pop.scale !== 1) {
+    const [X, Y] = xy(pose.x, pose.y, z);
+    const k = pop.scale.toFixed(3);
+    tf = ` transform="translate(${X} ${Y}) scale(${k}) translate(${-X} ${-Y})"`;
+  }
+  return `<g class="${cls}" data-id="${id}" data-at="${at}"${tf}>${itemSvg(room, it, { ...pose, z })}</g>`;
 }
 
 /** 本棚と、その中の本 */
