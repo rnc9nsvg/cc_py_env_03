@@ -7,7 +7,7 @@ import { CONFIG } from './config';
  * 「音」ボタンで消せる（ブラウザに覚えておく）
  */
 
-export type SoundName = 'put' | 'floor' | 'bin' | 'clink' | 'drop' | 'fold';
+export type SoundName = 'put' | 'floor' | 'bin' | 'drop' | 'fold';
 
 const KEY = 'katazuke.sound';
 
@@ -142,12 +142,6 @@ export function makeSound(c: BaseAudioContext, out: AudioNode, noise: AudioBuffe
       // ポスッ：少しふくらんでから消えるザッと、底に当たる低い音
       hiss('bandpass', p.freq, 0.9, p.gain, dur, 0.012);
       tone('sine', 120, 80, p.gain * 0.6, dur * 0.8);
-      break;
-    case 'clink':
-      // カラン：高い2つの音を、少しずらして2回
-      tone('sine', p.freq, p.freq * 0.98, p.gain, dur);
-      tone('sine', p.freq * 2.76, p.freq * 2.7, p.gain * 0.5, dur * 0.6);
-      tone('sine', p.freq * 1.19, p.freq * 1.17, p.gain * 0.6, dur * 0.7, t + 0.07);
       break;
     case 'drop':
       // ポトッ：小さい、少し高めの床の音

@@ -95,7 +95,7 @@ export function flatCircle(x: number, y: number, z: number, r: number, fill: str
   return `<ellipse cx="${X}" cy="${Y}" rx="${r1(r * S * 1.2247)}" ry="${r1(r * S * 0.7071)}" fill="${fill}"${extra ? ` ${extra}` : ''}/>`;
 }
 
-/** 立てた円すい台（下の半径 rb、上の半径 rt）。植木鉢・マグ・空き缶など。側面（下の丸みまで）と上の面の2つで描く */
+/** 立てた円すい台（下の半径 rb、上の半径 rt）。植木鉢・マグなど。側面（下の丸みまで）と上の面の2つで描く */
 export function tube(x: number, y: number, z: number, rb: number, rt: number, h: number, color: string, top: string, extra = ''): string {
   const S = CONFIG.view.unitPx;
   const [X, Y] = xy(x, y, z);
@@ -109,18 +109,9 @@ export function tube(x: number, y: number, z: number, rb: number, rt: number, h:
   );
 }
 
-/** 立てた円柱（マグ・空き缶など）。top は上の面の色 */
+/** 立てた円柱（マグなど）。top は上の面の色 */
 export function cylinder(x: number, y: number, z: number, r: number, h: number, color: string, top: string, extra = ''): string {
   return tube(x, y, z, r, r, h, color, top, extra);
-}
-
-/** 立てた円柱の側面に巻いた帯（見えている手前の半分）。高さ z0〜z1 */
-export function band(x: number, y: number, z0: number, z1: number, r: number, fill: string, extra = ''): string {
-  const S = CONFIG.view.unitPx;
-  const [X, Y0] = xy(x, y, z0);
-  const Y1 = r1(Y0 - (z1 - z0) * S);
-  const [rx, ry] = [r1(r * S * 1.2247), r1(r * S * 0.7071)];
-  return `<path d="M${r1(X - rx)} ${Y0}A${rx} ${ry} 0 0 0 ${r1(X + rx)} ${Y0}L${r1(X + rx)} ${Y1}A${rx} ${ry} 0 0 1 ${r1(X - rx)} ${Y1}Z" fill="${fill}"${extra ? ` ${extra}` : ''}/>`;
 }
 
 /** 画面の点の列を、path の d の1つの輪郭にする */

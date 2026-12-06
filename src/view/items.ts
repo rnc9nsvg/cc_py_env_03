@@ -1,7 +1,7 @@
 import { CONFIG } from '../config';
-import { CAN_H, extentOf, trashExtent } from '../state/room';
+import { extentOf, trashExtent } from '../state/room';
 import type { ItemDef, Pose, RoomDef, TrashDef } from '../types';
-import { band, box, circleOn, flatCircle, ghostBox, lines, pillow, plane, poly, polys, rectX, rectY, roundRect, shade, slab, tube, xy, type V3 } from './iso-svg';
+import { box, circleOn, flatCircle, ghostBox, lines, pillow, plane, poly, polys, rectX, rectY, roundRect, shade, slab, tube, xy, type V3 } from './iso-svg';
 
 /** 物（本・おもちゃ・マグ・クッション・植木鉢・服）とゴミの形を、SVG の文字列にする。形は、物の大きさの箱からはみ出さないように描く（つかむ判定は箱で計算するので） */
 
@@ -462,10 +462,7 @@ export function ghostItem(room: RoomDef, it: ItemDef, pose: Pose): string {
 }
 
 const LEAF = ['#8cb35a', '#b8c45a', '#e0a040', '#d9774a'];
-const CAN = ['#d9534f', '#c9ccd1', '#5aa36b', '#4f81bd', '#e8c35a'];
-const BOTTLE_LABEL = ['#4f81bd', '#d9534f', '#6aa364', '#f0a33a'];
 const SNACK = ['#f0a33a', '#e8c35a', '#9b6fc0', '#e46f8f', '#4bacc6'];
-const SILVER = '#d5d9de';
 
 const pick = (a: readonly string[], tint: number) => a[Math.min(a.length - 1, Math.floor(tint * a.length))] as string;
 
@@ -473,15 +470,6 @@ const pick = (a: readonly string[], tint: number) => a[Math.min(a.length - 1, Ma
 function wobble(tint: number, i: number): number {
   const v = Math.sin((i + 1) * 12.9898 + tint * 78.233) * 43758.5453;
   return v - Math.floor(v);
-}
-
-/**
- * 長い向き（turn なら y、そうでなければ x）にそった箱。u0 は長さ L のゴミの端からの位置、len は長さ、w は幅、h は高さ、z は底の高さ。
- * 長い向きの小さい方から順に描くと、手前の箱が奥の箱を隠す
- */
-function seg(x: number, y: number, z: number, turn: boolean, L: number, u0: number, len: number, w: number, h: number, color: string): string {
-  const a = -L / 2 + u0;
-  return turn ? box(x - w / 2, y + a, z, w, len, h, color) : box(x + a, y - w / 2, z, len, w, h, color);
 }
 
 /** 紙くず：ぐしゃっとしたギザギザの丸と、しわの線 */
@@ -502,46 +490,11 @@ function paper(t: TrashDef, x: number, y: number, z: number): string {
   );
 }
 
-/** ゴミ（紙くず・空き缶・ペットボトル・お菓子の袋・小枝・葉っぱ）。(x, y, z) は底の真ん中 */
+/** ゴミ（紙くず・お菓子の袋・小枝・葉っぱ）。(x, y, z) は底の真ん中 */
 export function trashSvg(t: TrashDef, x: number, y: number, z: number, turn: boolean): string {
   if (t.kind === 'paper') return paper(t, x, y, z);
   const [dx, dy, dz] = trashExtent(t, turn);
   const L = t.r * 2;
-  if (t.kind === 'can') {
-    // 立てた空き缶：細い胴と、上と下の銀色のふち、銀色のふた、プルタブ
-    const c = pick(CAN, t.tint);
-    const r = t.r * 0.95;
-    return (
-      tube(x, y, z, r, r, CAN_H, c, SILVER) +
-      band(x, y, z, z + 0.035, r, SILVER, NO_LINE) +
-      band(x, y, z + CAN_H - 0.04, z + CAN_H, r, SILVER, NO_LINE) +
-      band(x, y, z + CAN_H * 0.4, z + CAN_H * 0.6, r, 'rgba(255,255,255,.55)', NO_LINE) +
-      flatCircle(x, y, z + CAN_H, r * 0.78, '#bfc5cc', NO_LINE) +
-      flatCircle(x + r * 0.3, y - r * 0.3, z + CAN_H, r * 0.22, '#7f8790', NO_LINE)
-    );
-  }
-  if (t.kind === 'bottle') {
-    // 寝かせたペットボトル：すけた胴（ラベルの帯）、首、ふた、上の光
-    const w = turn ? dx : dy;
-    const [neck, cap] = [0.12, 0.07];
-    const body = L - neck - cap;
-    const hl: V3[] = turn
-      ? [
-          [x - w * 0.15, y - L / 2 + 0.05, z + dz],
-          [x - w * 0.15, y - L / 2 + body - 0.05, z + dz],
-        ]
-      : [
-          [x - L / 2 + 0.05, y - w * 0.15, z + dz],
-          [x - L / 2 + body - 0.05, y - w * 0.15, z + dz],
-        ];
-    return (
-      seg(x, y, z, turn, L, 0, body, w, dz, '#d4ecf3') +
-      seg(x, y, z, turn, L, body * 0.3, body * 0.4, w, dz, pick(BOTTLE_LABEL, t.tint)) +
-      seg(x, y, z + (dz - 0.12) / 2, turn, L, body, neck, 0.12, 0.12, '#c4e3ec') +
-      seg(x, y, z + (dz - 0.13) / 2, turn, L, body + neck, cap, 0.13, 0.13, '#f4f1ea') +
-      lines([hl], 'rgba(255,255,255,.9)', 1.6)
-    );
-  }
   if (t.kind === 'snack') {
     // お菓子の袋：まんなかがふくらんだ袋と、両はしのギザギザのとじ目、マーク
     const c = pick(SNACK, t.tint);

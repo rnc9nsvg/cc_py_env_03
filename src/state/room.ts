@@ -168,22 +168,17 @@ export function extentOf(sh: ShapeDef, pose: Pick<Pose, 'face' | 'lying' | 'spre
   return pose.face === 'y' ? [along, deep, tall] : [deep, along, tall];
 }
 
-/** ゴミの、長い辺と直角の向きの幅と、高さ（紙くず・空き缶は丸いので別） */
-const TRASH_CROSS: Record<Exclude<TrashKind, 'paper' | 'can'>, [number, number]> = {
+/** ゴミの、長い辺と直角の向きの幅と、高さ（紙くずは丸いので別） */
+const TRASH_CROSS: Record<Exclude<TrashKind, 'paper'>, [number, number]> = {
   twig: [0.13, 0.1],
   leaf: [0.36, 0.04],
-  bottle: [0.22, 0.22],
   snack: [0.36, 0.1],
 };
-
-/** 空き缶の高さ（立てて置く） */
-export const CAN_H = 0.32;
 
 /** ゴミの x・y・z 方向の大きさ */
 export function trashExtent(t: TrashDef, turn: boolean): [number, number, number] {
   const L = t.r * 2;
   if (t.kind === 'paper') return [L, L, L];
-  if (t.kind === 'can') return [L, L, CAN_H];
   const [w, h] = TRASH_CROSS[t.kind];
   return turn ? [w, L, h] : [L, w, h];
 }
@@ -444,8 +439,6 @@ export function pickTrashKind(rng: () => number, mix: PileConfig['trashMix']): T
 export function makeTrash(id: string, kind: TrashKind, rng: () => number): TrashDef {
   const r: Record<TrashKind, () => number> = {
     paper: () => 0.16 + rng() * 0.06,
-    can: () => 0.13,
-    bottle: () => 0.28 + rng() * 0.04,
     snack: () => 0.24 + rng() * 0.04,
     twig: () => 0.36 + rng() * 0.08,
     leaf: () => 0.3,

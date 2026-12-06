@@ -150,10 +150,10 @@ describe('最初の山', () => {
     expect(over / all).toBeLessThan(0.05);
   });
 
-  it('最初のゴミは、紙くず・空き缶・ペットボトル・お菓子の袋がまざっている', () => {
+  it('最初のゴミは、紙くずとお菓子の袋がまざっている（空き缶・ペットボトルはない）', () => {
     for (const seed of [1, 2, 3]) {
       const kinds = new Set(Object.values(initialState(ROOM, seed).trash).map((t) => t.kind));
-      expect(kinds).toEqual(new Set(['paper', 'can', 'bottle', 'snack']));
+      expect(kinds).toEqual(new Set(['paper', 'snack']));
     }
   });
 });
@@ -167,7 +167,7 @@ describe('積み重なり', () => {
     expect(s.floor[b1!]!.z).toBe(0);
     s = placeOnFloor(ROOM, s, b2!, 5.3, 5.2);
     expect(s.floor[b2!]!.z).toBeCloseTo(boxOf(ROOM, s, b1!)!.z1, 9);
-    s = addTrash(ROOM, s, { id: 'trash2', kind: 'can', r: 0.13, tint: 0 }, 5.5, 5.3);
+    s = addTrash(ROOM, s, { id: 'trash2', kind: 'snack', r: 0.26, tint: 0 }, 5.5, 5.3);
     expect(s.floor.trash2!.z).toBeCloseTo(boxOf(ROOM, s, b2!)!.z1, 9);
   });
 
