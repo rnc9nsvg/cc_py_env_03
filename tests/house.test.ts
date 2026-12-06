@@ -21,7 +21,7 @@ describe('家（部屋ごとの状態と、猫か鳥）', () => {
     expect(roomSeed(42, 1)).toBe(roomSeed(42, 1));
     const homes = makeHouse(ROOMS, 42);
     expect(homes[0]!.state).toEqual(initialState(LIVING, 42));
-    expect(homes.map((h) => h.room.id)).toEqual(['living', 'kids', 'study', 'garden']);
+    expect(homes.map((h) => h.room.id)).toEqual(['living', 'kids', 'study', 'kitchen', 'garden']);
   });
 
   it('同じシードなら、時間を進めたあとも同じ', () => {
@@ -42,7 +42,7 @@ describe('家（部屋ごとの状態と、猫か鳥）', () => {
     // 1回で増えるのは、猫なら家具の数×落とす数まで、鳥なら置く数まで、風なら落ち葉の数まで。上限は部屋ごと（庭は 30、ほかは 20）
     const most = Math.max(CONFIG.cat.stops[1] * CONFIG.cat.items[1], CONFIG.bird.trash[1], CONFIG.wind.leaves[1]);
     for (const seed of [1, 2, 3]) {
-      const homes = ROOMS.slice(1).map((r, i) => makeHome(r, roomSeed(seed, i + 1)));
+      const homes = ROOMS.slice(1).map((r) => makeHome(r, roomSeed(seed, r.seedNo)));
       let visits = 0;
       for (let t = 0; t <= 30 * 60_000; t += 100) {
         for (const h of homes) {

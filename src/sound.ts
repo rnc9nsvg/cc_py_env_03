@@ -7,7 +7,7 @@ import { CONFIG } from './config';
  * 「音」ボタンで消せる（ブラウザに覚えておく）
  */
 
-export type SoundName = 'put' | 'floor' | 'bin' | 'drop' | 'fold' | 'leaf';
+export type SoundName = 'put' | 'floor' | 'bin' | 'drop' | 'fold' | 'leaf' | 'dish';
 
 const KEY = 'katazuke.sound';
 
@@ -159,6 +159,18 @@ export function makeSound(c: BaseAudioContext, out: AudioNode, noise: AudioBuffe
       hiss('bandpass', p.freq * 1.3, 1.8, p.gain * 0.75, dur * 0.3, 0.002, t + dur * 0.22);
       hiss('bandpass', p.freq * 0.85, 1.6, p.gain * 0.55, dur * 0.35, 0.002, t + dur * 0.45);
       tone('sine', 140, 90, p.gain * 0.35, dur * 0.6);
+      break;
+    case 'dish':
+      // カチャッ：瀬戸物が当たる、高くて澄んだ音（倍音どうしが整数倍でない、短い響き）を2回（2回目は小さく）と、当たった瞬間のカチッ
+      for (const [k, at, g] of [
+        [1, t, 1],
+        [1.08, t + dur * 0.28, 0.5],
+      ] as const) {
+        tone('sine', p.freq * k, p.freq * k * 0.98, p.gain * g, dur * 0.9, at);
+        tone('sine', p.freq * k * 2.76, p.freq * k * 2.7, p.gain * g * 0.45, dur * 0.5, at);
+        tone('triangle', p.freq * k * 1.52, p.freq * k * 1.5, p.gain * g * 0.3, dur * 0.35, at);
+        hiss('highpass', 5000, 0.7, p.gain * g * 0.5, 0.012, 0.001, at);
+      }
       break;
   }
 }

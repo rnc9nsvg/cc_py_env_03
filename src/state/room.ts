@@ -1,5 +1,5 @@
 import { CONFIG } from '../config';
-import { BOOK_GAP, CAT_H, footprints, innerRange, itemOf, KINDS, shapeOf, spotOf, spotsOf } from '../data/room';
+import { BOOK_GAP, BURNER_H, CAT_H, footprints, innerRange, itemOf, KINDS, shapeOf, spotOf, spotsOf, stackOf, stacksOf } from '../data/room';
 import { createRng, randInt, shuffle } from '../lib/rng';
 import type { Dest, FloorPos, Kind, Loc, Pose, RoomDef, RoomState, ShapeDef, TrashDef, TrashKind } from '../types';
 
@@ -51,6 +51,12 @@ export function kindOf(room: RoomDef, s: RoomState, id: string): Kind | 'trash' 
 
 export type PlaceCheck = { ok: true } | { ok: false; reason: 'kind' | 'full' | 'taken' | 'spread' };
 
+/** 重ねる所（食器棚）に重ねてある物（下から順に）。excludeId の物は数えない */
+export function stackIds(s: RoomState, stack: string, excludeId?: string): string[] {
+  const ids = s.stacks?.[stack] ?? [];
+  return excludeId === undefined ? ids : ids.filter((x) => x !== excludeId);
+}
+
 /** 床に広げてある服か */
 export function isSpread(s: RoomState, id: string): boolean {
   return s.spread?.[id] === true;
@@ -81,6 +87,12 @@ export function canPlace(room: RoomDef, s: RoomState, id: string, dest: Dest): P
     if (usedWidth(room, [...ids, id]) > b - a + 1e-9) return { ok: false, reason: 'full' };
     return { ok: true };
   }
+  if (dest.at === 'stack') {
+    const st = stackOf(room, dest.stack);
+    if (!st || st.kind !== sh.kind) return { ok: false, reason: 'kind' };
+    if (stackIds(s, dest.stack, id).length >= st.cap) return { ok: false, reason: 'full' };
+    return { ok: true };
+  }
   const sp = spotOf(room, dest.spot);
   if (!sp || sp.kind !== sh.kind) return { ok: false, reason: 'kind' };
   // 広げたままの服はしまえない（たたんでから）
@@ -96,6 +108,10 @@ export function locate(s: RoomState, id: string): Loc {
     if (index >= 0) return { at: 'shelf', level, index };
   }
   for (const [spot, held] of Object.entries(s.spots)) if (held === id) return { at: 'spot', spot };
+  for (const [stack, ids] of Object.entries(s.stacks ?? {})) {
+    const index = ids.indexOf(id);
+    if (index >= 0) return { at: 'stack', stack, index };
+  }
   const pos = s.floor[id];
   if (pos) return { at: 'floor', pos };
   return { at: 'gone' };
@@ -121,6 +137,8 @@ export function liftOut(room: RoomDef, s: RoomState, id: string): RoomState {
   const spots: Record<string, string> = {};
   for (const [k, v] of Object.entries(s.spots)) if (v !== id) spots[k] = v;
   const next: RoomState = { ...s, levels: s.levels.map((ids) => ids.filter((x) => x !== id)), spots, floor };
+  // 重ねてある物を抜いたら、上の物が下に詰まる
+  if (s.stacks) next.stacks = Object.fromEntries(Object.entries(s.stacks).map(([k, ids]) => [k, ids.includes(id) ? ids.filter((x) => x !== id) : ids]));
   return id in s.floor ? settleFloor(room, next) : next;
 }
 
@@ -138,6 +156,20 @@ export function putInSpot(room: RoomDef, s: RoomState, id: string, spot: string)
   const next = withSpread(liftOut(room, s, id), id, false);
   next.spots[spot] = id;
   return next;
+}
+
+/** 重ねる所（食器棚）のいちばん上に重ねる。入るかどうかは canPlace で先に確かめる */
+export function putOnStack(room: RoomDef, s: RoomState, id: string, stack: string): RoomState {
+  const next = liftOut(room, s, id);
+  return { ...next, stacks: { ...next.stacks, [stack]: [...stackIds(next, stack), id] } };
+}
+
+/** 重ねる所の index 番目の物の底の高さ（下の物の重ねる高さ nest を足していく） */
+function stackZ(room: RoomDef, s: RoomState, stack: string, index: number): number {
+  const st = stackOf(room, stack);
+  let z = st?.z ?? 0;
+  for (const id of stackIds(s, stack).slice(0, index)) z += shapeOf(room, id)?.nest ?? 0;
+  return z;
 }
 
 /** 床に広げてある服をたたむ（その場で小さくなる。上に乗っていた物は下りる）。広げてある服でなければ何もしない */
@@ -199,6 +231,10 @@ export function storedPose(room: RoomDef, s: RoomState, id: string): Pose | null
     const sp = spotOf(room, l.spot);
     return sp ? { x: sp.x, y: sp.y, z: sp.z, face: sp.face, lying: false } : null;
   }
+  if (l.at === 'stack') {
+    const st = stackOf(room, l.stack);
+    return st ? { x: st.x, y: st.y, z: stackZ(room, s, l.stack, l.index), face: st.face, lying: false } : null;
+  }
   return null;
 }
 
@@ -235,7 +271,16 @@ export function boxOf(room: RoomDef, s: RoomState, id: string): Box | null {
   const sh = shapeOf(room, id);
   if (!sh) return null;
   const pose = storedPose(room, s, id);
-  return pose ? boxAt(pose.x, pose.y, pose.z, extentOf(sh, pose)) : null;
+  if (!pose) return null;
+  const b = boxAt(pose.x, pose.y, pose.z, extentOf(sh, pose));
+  // 重ねてある物は、下の物の上の端より上だけ（お椀は下のお椀の中に入っていて、そこは見えないので。つかむ物を見えている物にする）
+  const l = locate(s, id);
+  if (l.at === 'stack' && l.index > 0) {
+    const below = stackIds(s, l.stack)[l.index - 1] as string;
+    const under = boxOf(room, s, below);
+    if (under) b.z0 = Math.min(Math.max(b.z0, under.z1), b.z1);
+  }
+  return b;
 }
 
 /** 床の上で、これより広く重なっていたら上に乗る（角がかすっただけなら乗らない）（マス） */
@@ -393,7 +438,7 @@ export const CAT_BODY = {
 } as const;
 
 /**
- * 床の (x, y) に半径 r の物を置くと、休んでいる猫・ゴミ箱・服の棚（庭はレンガの台・ひな壇とその上の鉢も）の後ろに隠れるか（重なるときも）。
+ * 床の (x, y) に半径 r の物を置くと、休んでいる猫・ゴミ箱・服の棚（庭はレンガの台・ひな壇とその上の鉢も。キッチンはカウンター）の後ろに隠れるか（重なるときも）。
  * 画面の上で、物の床の範囲と猫・ゴミ箱・服の棚の絵の範囲（どれも外側の四角で見る）が重なっていて、
  * 物がそれより手前（後から描かれる側）でなければ、隠れるとみなす
  */
@@ -410,6 +455,9 @@ export function hiddenOnFloor(room: RoomDef, x: number, y: number, r: number): b
   if (br) talls.push({ x0: 0, x1: br.depth, y0: br.y0, y1: br.y1, h: br.height + room.shapes.bigPot.h });
   const ps = room.plantStand;
   if (ps) talls.push({ x0: ps.x0, x1: ps.x1, y0: 0, y1: ps.depth, h: Math.max(ps.topZ + room.shapes.smallPot.h, ps.lowZ + room.shapes.plant.h) });
+  // キッチン：カウンター（と、コンロの鍋）
+  const co = room.counter;
+  if (co) talls.push({ x0: co.x0, x1: co.x1, y0: 0, y1: co.depth, h: co.height + BURNER_H + room.shapes.pot.h });
   const [x0, x1, y0, y1] = [x - r, x + r, y - r, y + r];
   return talls.some((t) => {
     if (x0 >= t.x1 || y0 >= t.y1) return false;
@@ -480,6 +528,29 @@ export function initialState(room: RoomDef, seed: number, cfg: PileConfig = pile
       const sp = spots[i];
       if (sp) s.spots[sp.id] = it.id;
     });
+  }
+  // 重ねる物（お皿・お椀）は、その種類の重ねる所に、順番にならして重ねる（どこから入れるかはシードで決まる）。重ねる所がない部屋では、乱数を使わない
+  if (room.cupboard) {
+    const stacks: Record<string, string[]> = Object.fromEntries(stacksOf(room).map((st) => [st.id, []]));
+    for (const k of KINDS) {
+      const sts = shuffle(
+        rng,
+        stacksOf(room).filter((st) => st.kind === k),
+      );
+      let j = 0;
+      for (const it of ofKind(k)) {
+        for (let tries = 0; tries < sts.length; tries++, j++) {
+          const st = sts[j % sts.length];
+          const ids = st ? stacks[st.id] : undefined;
+          if (st && ids && ids.length < st.cap) {
+            ids.push(it.id);
+            j++;
+            break;
+          }
+        }
+      }
+    }
+    s = { ...s, stacks };
   }
 
   // 床に出す物（種類ごとに決まった数）と、ゴミ

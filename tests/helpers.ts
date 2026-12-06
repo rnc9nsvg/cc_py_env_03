@@ -1,6 +1,6 @@
 import { expect } from 'vitest';
-import { LIVING, spotsOf } from '../src/data/room';
-import { canPlace, fold, initialState, insertBook, isClean, kindOf, putInSpot, throwAway } from '../src/state/room';
+import { LIVING, spotsOf, stacksOf } from '../src/data/room';
+import { canPlace, fold, initialState, insertBook, isClean, kindOf, putInSpot, putOnStack, throwAway } from '../src/state/room';
 import type { RoomDef, RoomState } from '../src/types';
 
 /** リビング。家具がぜんぶそろっている部屋なので、テストでは家具があるものとして扱う */
@@ -14,6 +14,8 @@ export function cleanRoom(seed = 3, room: RoomDef = ROOM): RoomState {
     if (s.trash[id]) s = throwAway(room, s, id);
     else if (kindOf(room, s, id) === 'book')
       s = insertBook(room, s, id, (room.bookshelf?.levels ?? []).findIndex((_, i) => canPlace(room, s, id, { at: 'shelf', level: i }).ok), 0);
+    else if (stacksOf(room).some((st) => st.kind === kindOf(room, s, id)))
+      s = putOnStack(room, s, id, stacksOf(room).find((st) => canPlace(room, s, id, { at: 'stack', stack: st.id }).ok)!.id);
     else s = putInSpot(room, s, id, spotsOf(room).find((sp) => canPlace(room, s, id, { at: 'spot', spot: sp.id }).ok)!.id);
   }
   expect(isClean(s)).toBe(true);

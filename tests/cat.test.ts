@@ -12,7 +12,8 @@ const cfg = CONFIG.cat;
 
 const FURNITURE_OF_KIND = { toy: 'toyShelf', mug: 'mugShelf', cushion: 'sofa', plant: 'windowsill', cloth: 'clothShelf' } as const;
 /** リビングにある家具（庭のレンガの台・ひな壇はない） */
-type RoomFurniture = Exclude<Furniture, 'brickStand' | 'plantStand'>;
+/** リビングにある家具（庭とキッチンの家具はない） */
+type RoomFurniture = Exclude<Furniture, 'brickStand' | 'plantStand' | 'cupboard' | 'stove' | 'fruitBasket' | 'spiceRack'>;
 
 describe('何を落とすか', () => {
   it('家具を決めた数だけ（重ならないように）回って、家具ごとに1〜3個、順番に、その家具の前の床に落とす', () => {
@@ -47,9 +48,12 @@ describe('何を落とすか', () => {
           const first = plan.steps.find((x) => x.stop === st.stop)!;
           expect(st.from.level).toBe((first.from as { level: number }).level);
         } else {
-          expect(l).toEqual({ at: 'spot', spot: st.from.spot });
-          expect(FURNITURE_OF_KIND[spotOf(ROOM, st.from.spot)!.kind as keyof typeof FURNITURE_OF_KIND]).toBe(f);
-          expect(spotOf(ROOM, st.from.spot)!.furniture).toBe(f);
+          // リビングには重ねる所（食器棚）はないので、置き場から
+          expect(st.from.at).toBe('spot');
+          const spot = (st.from as { spot: string }).spot;
+          expect(l).toEqual({ at: 'spot', spot });
+          expect(FURNITURE_OF_KIND[spotOf(ROOM, spot)!.kind as keyof typeof FURNITURE_OF_KIND]).toBe(f);
+          expect(spotOf(ROOM, spot)!.furniture).toBe(f);
         }
         if (i > 0) expect(st.at).toBeGreaterThan(plan.steps[i - 1]!.at);
         // 服だけ、広がって落ちる
