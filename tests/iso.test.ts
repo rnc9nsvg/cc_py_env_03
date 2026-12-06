@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { ROOM, shapeOf, spotsOf } from '../src/data/room';
 import { project, unproject, yOnPlaneX } from '../src/iso/project';
-import { addTrash, boxOf, initialState, innerRange, placeOnFloor, putInSpot, rowSlots, storedPose } from '../src/state/room';
+import { addTrash, boxOf, fold, initialState, innerRange, liftOut, placeOnFloor, putInSpot, rowSlots, storedPose } from '../src/state/room';
 import type { RoomState } from '../src/types';
 import { roomViewBox } from '../src/view/layout';
-import { sortDrawables } from '../src/view/render';
+import { popMotion, sortDrawables } from '../src/view/render';
 import { binHit, floorBelow, insertIndex, levelAt, levelQuad, pickAt, spotQuad, targetAt } from '../src/view/targets';
 import { cleanRoom } from './helpers';
 
@@ -176,6 +176,20 @@ describe('どこに置こうとしているか', () => {
     expect(at('socks1', 'cloth', 3)).toMatchObject({ kind: 'spot', ok: false, why: 'taken' });
   });
 
+  it('広げてある服は、服の棚の上で離しても入らない（たたんでから）。つかむときは広げた大きさで', () => {
+    let s: RoomState = { levels: [[], [], []], spots: {}, floor: {}, trash: {} };
+    s = placeOnFloor(ROOM, s, 'shirt1', 5, 5, false, true);
+    const [X, Y] = centerOf(spotQuad(spot('cloth', 1)));
+    expect(targetAt(ROOM, liftOut(ROOM, s, 'shirt1'), 'shirt1', X, Y, 10)).toMatchObject({ kind: 'spot', spot: spot('cloth', 1).id, ok: false, why: 'spread' });
+    // 広げた服の端（たたんだ大きさより外）を触っても、その服をつかめる
+    const sp = ROOM.shapes.shirt.spread!;
+    const [EX, EY] = project(5 + sp.w / 2 - 0.1, 5, sp.h);
+    expect(pickAt(ROOM, s, EX, EY, 1)).toBe('shirt1');
+    s = fold(ROOM, s, 'shirt1');
+    expect(pickAt(ROOM, s, EX, EY, 1)).toBeNull();
+    expect(targetAt(ROOM, liftOut(ROOM, s, 'shirt1'), 'shirt1', X, Y, 10)).toMatchObject({ kind: 'spot', spot: spot('cloth', 1).id, ok: true });
+  });
+
   it('どの置き場も、画面に見えている置き場の真ん中（点線の真ん中）で離すと、その置き場に入る', () => {
     let s: RoomState = { levels: [[], [], []], spots: {}, floor: {}, trash: {} };
     const who = { toy: 'ball1', mug: 'mug1', cushion: 'cushion1', plant: 'plant1', cloth: 'shirt1' } as const;
@@ -255,5 +269,24 @@ describe('描く順番', () => {
     const item = d('item', 5, 5, 0, 6, 6, 0.5, 1);
     const cat = d('cat', 5.5, 5.5, 0, 7, 6.5, 1.1, 2);
     expect(sortDrawables([cat, item]).map((x) => x.svg)).toEqual(['item', 'cat']);
+  });
+});
+
+describe('しまったときにポンと弾む', () => {
+  const a = { kind: 'pop', start: 1000, dur: 400 } as const;
+
+  it('上から下りてきて、弾んで、最後はもとの高さ・大きさにおさまる', () => {
+    expect(popMotion(a, 1000).lift).toBeGreaterThan(0.2);
+    expect(popMotion(a, 1000).scale).toBe(1);
+    const mid = [1200, 1250, 1300].map((t) => popMotion(a, t));
+    expect(Math.max(...mid.map((m) => m.lift))).toBeGreaterThan(0.05);
+    expect(Math.max(...mid.map((m) => m.scale))).toBeGreaterThan(1.05);
+    expect(popMotion(a, 1400)).toEqual({ lift: 0, scale: 1 });
+    expect(popMotion(a, 1395).scale).toBe(1);
+  });
+
+  it('ほかの動きのときや、動きがないときは何もしない', () => {
+    expect(popMotion(undefined, 0)).toEqual({ lift: 0, scale: 1 });
+    expect(popMotion({ kind: 'settle', start: 0, dur: 100 }, 50)).toEqual({ lift: 0, scale: 1 });
   });
 });

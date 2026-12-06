@@ -80,7 +80,7 @@ h1 span,
   opacity: 0.55;
   cursor: default;
 }
-/* 「音」：音と振動を消す・つける */
+/* 「音」：音を消す・つける */
 .round {
   flex: none;
   width: 32px;

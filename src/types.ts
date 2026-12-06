@@ -16,6 +16,8 @@ export interface ShapeDef {
   d: number;
   /** 高さ（しまったとき） */
   h: number;
+  /** 服だけ：床に広げてあるときの大きさ（w・d・h の向きは、たたんだときと同じ）。w・d・h のほうは、たたんだときの大きさ */
+  spread?: { w: number; d: number; h: number };
 }
 
 export interface ItemDef {
@@ -45,7 +47,7 @@ export interface BookshelfDef {
   levels: Level[];
 }
 
-/** 右の壁ぞいのおもちゃ棚。マスに1個ずつ */
+/** 右の壁ぞいの、マスに区切った棚（おもちゃ棚・服の棚）。マスに1個ずつ */
 export interface ToyShelfDef {
   x0: number;
   x1: number;
@@ -97,17 +99,6 @@ export interface WindowsillDef {
   spots: number;
 }
 
-/** 右の壁ぞいの床に置いた洗濯かご。服を横に1列に並べて入れる。前と右の面は網になっていて、中が見える */
-export interface BasketDef {
-  x0: number;
-  x1: number;
-  depth: number;
-  height: number;
-  /** 底と壁の厚み */
-  wall: number;
-  spots: number;
-}
-
 export interface BinDef {
   x: number;
   y: number;
@@ -123,7 +114,8 @@ export interface RoomDef {
   mugShelf: MugShelfDef;
   sofa: SofaDef;
   windowsill: WindowsillDef;
-  basket: BasketDef;
+  /** 服の棚（マグの棚の下の床）。たたんだ服をマスに1つずつ。形はおもちゃ棚と同じ */
+  clothShelf: ToyShelfDef;
   bin: BinDef;
   window: { x0: number; x1: number; z0: number; z1: number };
   catRest: { x: number; y: number };
@@ -133,7 +125,7 @@ export interface RoomDef {
 }
 
 /**
- * 決まった置き場（おもちゃ棚のマス・マグの棚・ソファの席・窓辺・洗濯かご）。room.json から計算して作る。
+ * 決まった置き場（おもちゃ棚のマス・マグの棚・ソファの席・窓辺・服の棚のマス）。room.json から計算して作る。
  * 物は (x, y, z) を底の真ん中にして置く。
  */
 export interface Spot {
@@ -182,6 +174,8 @@ export interface RoomState {
   floor: Record<string, FloorPos>;
   /** まだ捨てていないゴミ */
   trash: Record<string, TrashDef>;
+  /** 床に広げてある服（たたむと消える。しまってある服はいつもたたんである）。ないときは、どれも広げていない */
+  spread?: Record<string, true>;
 }
 
 export type Loc =
@@ -202,4 +196,6 @@ export interface Pose {
   face: 'x' | 'y';
   /** 寝かせている（床の上の本・クッション） */
   lying: boolean;
+  /** 広げてある（床の上の服） */
+  spread?: boolean;
 }

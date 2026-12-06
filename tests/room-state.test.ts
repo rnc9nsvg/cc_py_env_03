@@ -7,12 +7,14 @@ import {
   canPlace,
   clampToFloor,
   floorRadius,
+  fold,
   freeWidth,
   hiddenOnFloor,
   initialState,
   innerRange,
   insertBook,
   isClean,
+  isSpread,
   kindOf,
   liftOut,
   locate,
@@ -50,6 +52,11 @@ function checkConsistent(s: RoomState): void {
     for (const id of ids) expect(kindOf(ROOM, s, id)).toBe('book');
   });
   for (const [spot, id] of Object.entries(s.spots)) expect(kindOf(ROOM, s, id)).toBe(spotsOf(ROOM).find((x) => x.id === spot)?.kind);
+  // 広げてあるのは、床にある服だけ
+  for (const id of Object.keys(s.spread ?? {})) {
+    expect(kindOf(ROOM, s, id), id).toBe('cloth');
+    expect(id in s.floor, id).toBe(true);
+  }
 }
 
 /** 床の上の位置が、家具・ゴミ箱・壁にめり込んでいないか */
@@ -87,7 +94,7 @@ describe('最初の状態', () => {
     }
   });
 
-  it('床の物は、休んでいる猫・ゴミ箱・洗濯かごの後ろに隠れない', () => {
+  it('床の物は、休んでいる猫・ゴミ箱・服の棚の後ろに隠れない', () => {
     for (let seed = 1; seed <= 300; seed++) {
       const s = initialState(ROOM, seed);
       for (const [id, p] of Object.entries(s.floor)) expect(hiddenOnFloor(ROOM, p.x, p.y, floorRadius(ROOM, s, id)), `${seed} ${id}`).toBe(false);
@@ -213,17 +220,17 @@ describe('積み重なり', () => {
 describe('床の物が隠れるか', () => {
   const c = ROOM.catRest;
   const b = ROOM.bin;
-  it('猫のいる所とそのすぐ奥、ゴミ箱のすぐ奥、洗濯かごのすぐ左奥は隠れる', () => {
+  it('猫のいる所とそのすぐ奥、ゴミ箱のすぐ奥、服の棚のすぐ左奥は隠れる', () => {
     expect(hiddenOnFloor(ROOM, c.x, c.y, 0.2)).toBe(true);
     expect(hiddenOnFloor(ROOM, c.x - 1.2, c.y - 0.8, 0.2)).toBe(true);
     expect(hiddenOnFloor(ROOM, b.x - 0.9, b.y - 0.9, 0.2)).toBe(true);
-    expect(hiddenOnFloor(ROOM, ROOM.basket.x0 - 0.15, 0.35, 0.2)).toBe(true);
+    expect(hiddenOnFloor(ROOM, ROOM.clothShelf.x0 - 0.15, 0.35, 0.2)).toBe(true);
   });
   it('猫やゴミ箱より手前や、画面の上で離れている所は隠れない', () => {
     expect(hiddenOnFloor(ROOM, c.x + 1.2, c.y, 0.2)).toBe(false);
     expect(hiddenOnFloor(ROOM, c.x - 1.5, c.y + 1.4, 0.2)).toBe(false);
     expect(hiddenOnFloor(ROOM, b.x + 0.9, b.y, 0.2)).toBe(false);
-    expect(hiddenOnFloor(ROOM, (ROOM.basket.x0 + ROOM.basket.x1) / 2, ROOM.basket.depth + 0.4, 0.2)).toBe(false);
+    expect(hiddenOnFloor(ROOM, (ROOM.clothShelf.x0 + ROOM.clothShelf.x1) / 2, ROOM.clothShelf.depth + 0.4, 0.2)).toBe(false);
     expect(hiddenOnFloor(ROOM, c.x - 4, c.y - 4, 0.2)).toBe(false);
     expect(hiddenOnFloor(ROOM, c.x + 2, c.y - 3, 0.2)).toBe(false);
   });
@@ -246,7 +253,7 @@ describe('しまえるか', () => {
     for (const spot of spotsOf(ROOM)) expect(canPlace(ROOM, empty(), books[0]!, { at: 'spot', spot: spot.id })).toEqual({ ok: false, reason: 'kind' });
   });
 
-  it('おもちゃはおもちゃ棚、マグはマグの棚、クッションはソファ、植木鉢は窓辺、服は洗濯かごの、空いている所ならどこでも入る', () => {
+  it('おもちゃはおもちゃ棚、マグはマグの棚、クッションはソファ、植木鉢は窓辺、服は服の棚の、空いている所ならどこでも入る', () => {
     const cases: [string[], Kind][] = [
       [toys, 'toy'],
       [mugs, 'mug'],
@@ -391,12 +398,103 @@ describe('しまう・取り出す・床に置く・捨てる', () => {
           s = insertBook(ROOM, s, id, level, 0);
           continue;
         }
+        if (isSpread(s, id)) {
+          // 広げてある服は、たたむまでしまえない
+          expect(spotsOf(ROOM).some((sp) => canPlace(ROOM, s, id, { at: 'spot', spot: sp.id }).ok)).toBe(false);
+          s = fold(ROOM, s, id);
+        }
         const spot = spotsOf(ROOM).find((sp) => canPlace(ROOM, s, id, { at: 'spot', spot: sp.id }).ok);
         expect(spot, id).toBeDefined();
         s = putInSpot(ROOM, s, id, spot!.id);
       }
       expect(isClean(s)).toBe(true);
+      expect(Object.keys(s.spread ?? {})).toEqual([]);
       checkConsistent(s);
     }
+  });
+});
+
+describe('服を広げる・たたむ', () => {
+  const shirt = clothes.find((id) => id.startsWith('shirt'))!;
+  const socks = clothes.find((id) => id.startsWith('socks'))!;
+  const area = (s: RoomState, id: string) => {
+    const b = boxOf(ROOM, s, id)!;
+    return { w: b.x1 - b.x0, d: b.y1 - b.y0, h: b.z1 - b.z0, cx: (b.x0 + b.x1) / 2, cy: (b.y0 + b.y1) / 2 };
+  };
+
+  it('最初に床に出ている服は広げてあって、しまってある服はたたんである', () => {
+    for (const seed of [1, 2, 3]) {
+      const s = initialState(ROOM, seed);
+      for (const id of clothes) expect(isSpread(s, id), id).toBe(id in s.floor);
+      checkConsistent(s);
+    }
+  });
+
+  it('広げてある服は大きくて低い。たたむと、その場でたたんだ大きさになる', () => {
+    for (const id of [shirt, socks]) {
+      const sh = ROOM.shapes[ROOM.items.find((it) => it.id === id)!.shape];
+      let s = placeOnFloor(ROOM, empty(), id, 5, 5, false, true);
+      expect(isSpread(s, id)).toBe(true);
+      const big = area(s, id);
+      [big.w, big.d, big.h].forEach((v, i) => expect(v).toBeCloseTo([sh.spread!.w, sh.spread!.d, sh.spread!.h][i]!, 9));
+      s = fold(ROOM, s, id);
+      expect(isSpread(s, id)).toBe(false);
+      const small = area(s, id);
+      [small.w, small.d, small.h].forEach((v, i) => expect(v).toBeCloseTo([sh.w, sh.d, sh.h][i]!, 9));
+      expect(small.cx).toBeCloseTo(big.cx, 9);
+      expect(small.cy).toBeCloseTo(big.cy, 9);
+      // たたんである服は、もう一度たたんでも変わらない
+      expect(fold(ROOM, s, id)).toBe(s);
+    }
+  });
+
+  it('広げてある服はしまえない（合わない置き場なら、合わないほうを先に言う）。たたむとしまえる', () => {
+    let s = placeOnFloor(ROOM, empty(), shirt, 5, 5, false, true);
+    const clothSpot = spotIds('cloth')[0]!;
+    expect(canPlace(ROOM, s, shirt, { at: 'spot', spot: clothSpot })).toEqual({ ok: false, reason: 'spread' });
+    expect(canPlace(ROOM, s, shirt, { at: 'spot', spot: spotIds('toy')[0]! })).toEqual({ ok: false, reason: 'kind' });
+    // つまんでいるあいだ（床から抜いた状態）でも、広げてあるのはわかる
+    expect(canPlace(ROOM, liftOut(ROOM, s, shirt), shirt, { at: 'spot', spot: clothSpot })).toEqual({ ok: false, reason: 'spread' });
+    s = fold(ROOM, s, shirt);
+    expect(canPlace(ROOM, s, shirt, { at: 'spot', spot: clothSpot })).toEqual({ ok: true });
+    s = putInSpot(ROOM, s, shirt, clothSpot);
+    expect(locate(s, shirt)).toEqual({ at: 'spot', spot: clothSpot });
+    checkConsistent({ ...s, levels: s.levels, floor: Object.fromEntries(ROOM.items.filter((it) => it.id !== shirt).map((it) => [it.id, { x: 5, y: 5, z: 0, turn: false }])) });
+  });
+
+  it('広げてある服の上に乗っていた物は、たたむと下りる（はみ出していた物は床まで）', () => {
+    let s = placeOnFloor(ROOM, empty(), shirt, 5, 5, false, true);
+    // 服の角のほう（たたむと服からはずれる所）と、真ん中に乗せる
+    s = placeOnFloor(ROOM, s, toys[0]!, 5.65, 5.55);
+    s = placeOnFloor(ROOM, s, toys[1]!, 5, 5);
+    const spreadH = ROOM.shapes.shirt.spread!.h;
+    expect(s.floor[toys[0]!]!.z).toBeCloseTo(spreadH, 9);
+    expect(s.floor[toys[1]!]!.z).toBeCloseTo(spreadH, 9);
+    s = fold(ROOM, s, shirt);
+    expect(s.floor[toys[0]!]!.z).toBe(0);
+    expect(s.floor[toys[1]!]!.z).toBeCloseTo(ROOM.shapes.shirt.h, 9);
+  });
+
+  it('床の上で動かしても広げたまま。棚から床に下ろした服はたたんだまま。猫が落とすとき（spread）は広がる', () => {
+    let s = placeOnFloor(ROOM, empty(), shirt, 5, 5, false, true);
+    s = placeOnFloor(ROOM, s, shirt, 3, 6);
+    expect(isSpread(s, shirt)).toBe(true);
+    s = putInSpot(ROOM, fold(ROOM, s, shirt), shirt, spotIds('cloth')[0]!);
+    s = placeOnFloor(ROOM, s, shirt, 5, 5);
+    expect(isSpread(s, shirt)).toBe(false);
+    s = putInSpot(ROOM, s, shirt, spotIds('cloth')[0]!);
+    s = placeOnFloor(ROOM, s, shirt, 5, 5, false, true);
+    expect(isSpread(s, shirt)).toBe(true);
+    // 服でない物は広がらない
+    expect(isSpread(placeOnFloor(ROOM, empty(), books[0]!, 5, 5, false, true), books[0]!)).toBe(false);
+  });
+
+  it('広げた服は、広げた大きさで壁や家具から離して置く', () => {
+    const r = floorRadius(ROOM, placeOnFloor(ROOM, empty(), shirt, 5, 5, false, true), shirt);
+    expect(r).toBeCloseTo(Math.max(ROOM.shapes.shirt.spread!.w, ROOM.shapes.shirt.spread!.d) / 2, 9);
+    const s = placeOnFloor(ROOM, empty(), shirt, 0.1, 9.9, false, true);
+    const b = boxOf(ROOM, s, shirt)!;
+    expect(b.x0).toBeGreaterThan(0);
+    expect(b.y1).toBeLessThan(ROOM.size.d);
   });
 });
