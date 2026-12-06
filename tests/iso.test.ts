@@ -104,6 +104,43 @@ describe('つかむ物（触った位置から計算する）', () => {
     const [X, Y] = project(5.15, 5.15, 0.27);
     expect(pickAt(ROOM, s, X, Y, 0)).toBe('ball2');
   });
+
+  it('床の物のすぐ後ろに本棚の本があるとき、床の物から少し外れて本に当たっても、floorTol の近さなら床の物をつかむ', () => {
+    // 本棚の前に本を3冊積んだ山。画面の上では、山のてっぺんが本棚の1段目に重なる
+    let s = cleanRoom(1);
+    const pile = s.levels[1]!.slice(0, 3);
+    for (const id of pile) s = placeOnFloor(ROOM, s, id, ROOM.bookshelf.depth + 0.6, 3);
+    const topId = pile[pile.length - 1]!;
+    const top = boxOf(ROOM, s, topId)!;
+    const [X, Y0] = project((top.x0 + top.x1) / 2, (top.y0 + top.y1) / 2, top.z1);
+    expect(pickAt(ROOM, s, X, Y0, 0)).toBe(topId);
+    // 画面で上へずらしていって、山から外れて本棚の本に当たる所
+    let Y = Y0;
+    while (pickAt(ROOM, s, X, Y, 0) === topId) Y -= 1;
+    const behind = pickAt(ROOM, s, X, Y, 0);
+    expect(s.levels.flat()).toContain(behind);
+    expect(pickAt(ROOM, s, X, Y, 8, 0)).toBe(behind);
+    expect(pickAt(ROOM, s, X, Y, 8, 10)).toBe(topId);
+    // 床の物から離れた本は、floorTol があっても本
+    const far = s.levels[3]![0]!;
+    const [FX, FY] = frontCenter(s, far);
+    expect(pickAt(ROOM, s, FX, FY, 8, 10)).toBe(far);
+  });
+
+  it('床の物が本棚の後ろ（見えない所）にあるときは、floorTol の近さでも本棚の本をつかむ', () => {
+    // 本棚とおもちゃ棚のあいだの角（本棚の手前のはしの本の後ろ）。いまの部屋では床に置くときに押し出されるので、状態を直接作る
+    // （家具の大きさを変えて、こういう所ができたときのため）
+    const s: RoomState = {
+      levels: [ROOM.items.filter((it) => it.shape === 'book').slice(0, 15).map((it) => it.id), [], [], []],
+      spots: {},
+      floor: { trash1: { x: 0.5, y: 0.5, z: 0, turn: false } },
+      trash: { trash1: { id: 'trash1', kind: 'paper', r: 0.2, tint: 0 } },
+    };
+    const [X, Y] = project(0.5, 0.5, 0.1);
+    const front = pickAt(ROOM, s, X, Y, 0);
+    expect(s.levels[0]).toContain(front);
+    expect(pickAt(ROOM, s, X, Y, 8, 10)).toBe(front);
+  });
 });
 
 describe('どこに置こうとしているか', () => {
@@ -146,13 +183,47 @@ describe('どこに置こうとしているか', () => {
     });
   });
 
-  it('本以外を本棚の段で離すと、入らずに段の前の床へ', () => {
-    let s = s0;
+  it('本以外を本棚の段で離すと、手前に床の物が見えていなければ、入らずに段の前の床へ', () => {
+    let s = cleanRoom(1);
     s = placeOnFloor(ROOM, s, 'ball1', 5, 5);
     const [X, Y] = centerOf(levelQuad(ROOM, 0));
     const t = targetAt(ROOM, s, 'ball1', X, Y, 10);
     expect(t).toMatchObject({ kind: 'level', level: 0, ok: false, why: 'kind' });
     if (t.kind === 'level') expect(t.below.x).toBe(ROOM.bookshelf.depth);
+  });
+
+  it('本棚の前の山の上で、本以外を離すと、その山の上に乗る（「ここは本の段」にならない）。同じ所で本を離すと、段に入る', () => {
+    // 1段目から3冊下ろして、本棚の前に積む（1段目には3冊ぶん空きができる）
+    let s = cleanRoom(1);
+    const pile = s.levels[0]!.slice(0, 3);
+    for (const id of pile) s = placeOnFloor(ROOM, s, id, ROOM.bookshelf.depth + 0.6, 3);
+    const topId = pile[pile.length - 1]!;
+    const top = boxOf(ROOM, s, topId)!;
+    const [X, Y] = project((top.x0 + top.x1) / 2, (top.y0 + top.y1) / 2, top.z1);
+    // 画面の上では、山のてっぺんが本棚の1段目に重なっている
+    expect(levelAt(ROOM, X, Y, 0)).toBe(0);
+    expect(pickAt(ROOM, s, X, Y, 0)).toBe(topId);
+    const ball = liftOut(ROOM, s, 'ball1');
+    const t = targetAt(ROOM, ball, 'ball1', X, Y, 10);
+    expect(t.kind).toBe('floor');
+    if (t.kind === 'floor') expect(placeOnFloor(ROOM, ball, 'ball1', t.x, t.y).floor.ball1!.z).toBeCloseTo(top.z1, 9);
+    const book = s.levels[2]![0]!;
+    expect(targetAt(ROOM, liftOut(ROOM, s, book), book, X, Y, 10)).toMatchObject({ kind: 'level', level: 0, ok: true });
+  });
+
+  it('おもちゃ棚の前の山でも同じ：おもちゃなら棚、マグなら山の上', () => {
+    let s = cleanRoom(1);
+    const pile = s.levels[1]!.slice(0, 3);
+    for (const id of pile) s = placeOnFloor(ROOM, s, id, (ROOM.toyShelf.x0 + ROOM.toyShelf.x1) / 2, ROOM.toyShelf.depth + 0.6, true);
+    const topId = pile[pile.length - 1]!;
+    const top = boxOf(ROOM, s, topId)!;
+    const [X, Y] = project((top.x0 + top.x1) / 2, (top.y0 + top.y1) / 2, top.z1);
+    expect(pickAt(ROOM, s, X, Y, 0)).toBe(topId);
+    expect(targetAt(ROOM, liftOut(ROOM, s, 'ball1'), 'ball1', X, Y, 10).kind).toBe('spot');
+    const mug = liftOut(ROOM, s, 'mug1');
+    const t = targetAt(ROOM, mug, 'mug1', X, Y, 10);
+    expect(t.kind).toBe('floor');
+    if (t.kind === 'floor') expect(placeOnFloor(ROOM, mug, 'mug1', t.x, t.y).floor.mug1!.z).toBeCloseTo(top.z1, 9);
   });
 
   it('おもちゃ・マグ・クッション・植木鉢・服は、合う置き場の上で離すと入る。合わない・ふさがっている所は入らない', () => {

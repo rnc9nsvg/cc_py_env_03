@@ -1,7 +1,7 @@
 import { CONFIG } from '../config';
 import { spotsOf } from '../data/room';
 import { project, unproject, xOnPlaneY, yOnPlaneX, type Pt } from '../iso/project';
-import { boxOf, canPlace, innerRange, isTrash, kindOf, rowSlots, type Box } from '../state/room';
+import { boxOf, canPlace, innerRange, isTrash, kindOf, rowSlots } from '../state/room';
 import type { RoomDef, RoomState, Spot } from '../types';
 
 /** SVG の座標で「どの物をつかむか」「どこに置こうとしているか」を割り出す。描画とは分けてある */
@@ -117,46 +117,66 @@ export function floorBelow(X: number, Y: number): { x: number; y: number } {
 }
 
 /**
- * 画面の (X, Y) から見て、いちばん手前にある物。
+ * 画面の (X, Y) を通る直線に当たる物のうち、いちばん手前の物と、その手前の端の位置 t（大きいほど手前）。
  * 斜め上から見た図では、画面の1点は部屋の中の (1, 1, 1) 向きの直線になるので、その直線と物の箱が交わるかを調べる。
- * ぴったり当たる物がなければ、箱を tol（SVG の px）だけ広げてもう一度調べる
+ * 箱は e（マス）だけ広げて調べる
  */
-export function pickAt(room: RoomDef, s: RoomState, X: number, Y: number, tol: number): string | null {
+function frontHit(room: RoomDef, s: RoomState, ids: readonly string[], X: number, Y: number, e: number): { id: string; t: number } | null {
   const p = unproject(X, Y, 0);
-  const ids = [...s.levels.flat(), ...Object.values(s.spots), ...Object.keys(s.floor)];
-  const boxes = ids.map((id) => [id, boxOf(room, s, id)] as const).filter((e): e is readonly [string, Box] => e[1] !== null);
-  const hit = (b: Box, e: number): number | null => {
-    // 直線の上の点は (p.x + t, p.y + t, t)。t が大きいほど手前
+  let best: { id: string; t: number } | null = null;
+  for (const id of ids) {
+    const b = boxOf(room, s, id);
+    if (!b) continue;
+    // 直線の上の点は (p.x + t, p.y + t, t)
     const tin = Math.max(b.x0 - e - p.x, b.y0 - e - p.y, b.z0 - e);
     const tout = Math.min(b.x1 + e - p.x, b.y1 + e - p.y, b.z1 + e);
-    return tin <= tout ? tout : null;
-  };
-  for (const e of [0, tol / CONFIG.view.unitPx]) {
-    let best: string | null = null;
-    let bestT = -Infinity;
-    for (const [id, b] of boxes) {
-      const t = hit(b, e);
-      if (t !== null && t > bestT) {
-        best = id;
-        bestT = t;
-      }
-    }
-    if (best) return best;
+    if (tin <= tout && (!best || tout > best.t)) best = { id, t: tout };
   }
-  return null;
+  return best;
+}
+
+/**
+ * 画面の (X, Y) から見て、いちばん手前にある物。
+ * ぴったり当たる物がなければ、箱を tol（SVG の px）だけ広げてもう一度調べる。
+ * floorTol（SVG の px）を渡すと、床の物を先にする：ぴったり当たったのが棚などにしまってある物でも、
+ * それより手前の床の物が floorTol の近さにあれば、床の物をつかむ（スマホで床の物から指が少しずれて、後ろの本に当たっても）
+ */
+export function pickAt(room: RoomDef, s: RoomState, X: number, Y: number, tol: number, floorTol = 0): string | null {
+  const floor = Object.keys(s.floor);
+  const all = [...s.levels.flat(), ...Object.values(s.spots), ...floor];
+  const exact = frontHit(room, s, all, X, Y, 0);
+  if (exact && s.floor[exact.id]) return exact.id;
+  if (floorTol > 0) {
+    const f = frontHit(room, s, floor, X, Y, floorTol / CONFIG.view.unitPx);
+    // 棚の物の後ろ（見えない所）にある床の物は選ばない
+    if (f && (!exact || f.t > exact.t)) return f.id;
+  }
+  if (exact) return exact.id;
+  return frontHit(room, s, all, X, Y, tol / CONFIG.view.unitPx)?.id ?? null;
 }
 
 type Near = { kind: 'level'; level: number; d: number } | { kind: 'spot'; spot: Spot; d: number };
 
 /** いちばん近い段か置き場（snap より遠ければ null）。同じ近さなら、その物が入る種類を先に */
 function nearestDest(room: RoomDef, s: RoomState, id: string, X: number, Y: number, snap: number): Near | null {
-  const k = kindOf(room, s, id);
   const cands: Near[] = [];
   room.bookshelf.levels.forEach((_, level) => cands.push({ kind: 'level', level, d: distToPoly([X, Y], levelQuad(room, level)) }));
   for (const sp of spotsOf(room)) cands.push({ kind: 'spot', spot: sp, d: distToPoly([X, Y], spotQuad(sp)) });
-  const match = (n: Near) => (n.kind === 'level' ? k === 'book' : n.spot.kind === k);
-  const near = cands.filter((n) => n.d <= snap).sort((a, b) => a.d - b.d || Number(match(b)) - Number(match(a)));
+  const near = cands.filter((n) => n.d <= snap).sort((a, b) => a.d - b.d || Number(fits(room, s, id, b)) - Number(fits(room, s, id, a)));
   return near[0] ?? null;
+}
+
+/** その段・置き場が、id の物の種類の場所か（空いているかは見ない） */
+function fits(room: RoomDef, s: RoomState, id: string, n: Near): boolean {
+  const k = kindOf(room, s, id);
+  return n.kind === 'level' ? k === 'book' : n.spot.kind === k;
+}
+
+/** 画面の (X, Y) でいちばん手前に見えている物が、床の物か（id の物は数えない） */
+function frontIsFloor(room: RoomDef, s: RoomState, id: string, X: number, Y: number): boolean {
+  const ids = [...s.levels.flat(), ...Object.values(s.spots), ...Object.keys(s.floor)].filter((o) => o !== id);
+  const hit = frontHit(room, s, ids, X, Y, 0);
+  return hit !== null && s.floor[hit.id] !== undefined;
 }
 
 /** id の物を X, Y で離したら、どこに行くか */
@@ -166,6 +186,8 @@ export function targetAt(room: RoomDef, s: RoomState, id: string, X: number, Y: 
     return { kind: 'floor', ...floorAt(room, s, id, X, Y) };
   }
   const near = nearestDest(room, s, id, X, Y, snap);
+  // 入らない種類の家具の近くでも、指の先に床の物（山）が見えていれば、その山の上に置く（家具の前の山に乗せられるように）
+  if (near && !fits(room, s, id, near) && frontIsFloor(room, s, id, X, Y)) return { kind: 'floor', ...floorAt(room, s, id, X, Y) };
   if (near?.kind === 'level') {
     const c = canPlace(room, s, id, { at: 'shelf', level: near.level });
     const below = { x: room.bookshelf.depth, y: yOnPlaneX(X, room.bookshelf.depth) };
