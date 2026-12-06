@@ -1,11 +1,14 @@
 import { CONFIG } from '../config';
-import { BASKET_FLOOR, BURNER_H, CAT_H, itemOf, shapeOf, shelfCell, sillRange, spotOf, spotsOf, stacksOf } from '../data/room';
+import { BASKET_FLOOR, BURNER_H, CAT_H, DUVET_H, HOOK_OUT, itemOf, railRange, shapeOf, shelfCell, sillRange, spotOf, spotsOf, stacksOf } from '../data/room';
 import { project } from '../iso/project';
 import type { P3 } from '../state/cat';
-import { BOOK_INSET, boxAt, CAT_BODY, extentOf, floorPose, innerRange, insertBook, isSpread, rowSlots, stackIds, storedPose, trashExtent, type Box } from '../state/room';
+import { BOOK_INSET, boxAt, CAT_BODY, extentOf, floorPose, hangGarment, innerRange, insertBook, isSpread, railSlots, rowSlots, stackIds, storedPose, trashExtent, type Box } from '../state/room';
 import { leafInAir, windStrength, type WindPlan } from '../state/wind';
 import type {
+  BedDef,
   BookshelfDef,
+  ClosetDef,
+  HooksDef,
   BrickStandDef,
   CounterDef,
   CupboardDef,
@@ -28,6 +31,9 @@ import { ghostItem, itemSvg, trashSvg } from './items';
 import type { Target } from './targets';
 
 /** 部屋を SVG の文字列にする。状態は変えない */
+
+/** 布団を整えたときの動き（SceneUi の anims のキー。物の id とかぶらない） */
+export const BED_ANIM_KEY = 'bed:duvet';
 
 export type Anim =
   /** 棚や鳥から床に落ちている途中（山の下の物を抜いて、上の物が落ちるときも）。from は落ちる前の置き方 */
@@ -112,6 +118,16 @@ const C = {
   stove: '#2f3236',
   wicker: '#c99a5b',
   rack: '#a8794f',
+  // 寝室
+  nightstand: '#b98a5e',
+  bedFrame: '#9a6e4a',
+  sheet: '#f7f3ea',
+  duvet: '#8fb3d9',
+  duvetIn: '#f4f1ea',
+  closet: '#d9c3a0',
+  closetBack: '#bfa57f',
+  rail: '#9aa1a8',
+  hookBoard: '#a87c52',
 };
 
 function settleLift(a: Anim | undefined, now: number): number {
@@ -281,7 +297,7 @@ function popTransform(pose: Pose, scale: number): string {
 }
 
 /** しまってある物 1 つ */
-function storedItem(room: RoomDef, ui: SceneUi, id: string, pose: Pose, at: 'shelf' | 'spot' | 'stack'): string {
+function storedItem(room: RoomDef, ui: SceneUi, id: string, pose: Pose, at: 'shelf' | 'spot' | 'stack' | 'rail'): string {
   const it = itemOf(room, id);
   if (!it) return '';
   const a = ui.anims.get(id);
@@ -297,12 +313,14 @@ function bookshelf(room: RoomDef, sh: BookshelfDef, s: RoomState, ui: SceneUi): 
   const [a, b] = innerRange(room);
   const front = sh.depth - BOOK_INSET;
   const drag = ui.drag;
+  // 寝室のナイトテーブルは、明るい木の色
+  const wood = sh.clockSpots ? C.nightstand : C.wood;
   let out = '';
-  out += box(0, sh.y0, 0, 0.1, sh.y1 - sh.y0, sh.height, C.woodBack);
-  out += box(0, sh.y0, 0, sh.depth, sh.side, sh.height, C.wood);
+  out += box(0, sh.y0, 0, 0.1, sh.y1 - sh.y0, sh.height, sh.clockSpots ? shade(C.nightstand, -0.2) : C.woodBack);
+  out += box(0, sh.y0, 0, sh.depth, sh.side, sh.height, wood);
 
   sh.levels.forEach((lv, li) => {
-    out += box(0, sh.y0, lv.z - sh.board, sh.depth, sh.y1 - sh.y0, sh.board, C.wood);
+    out += box(0, sh.y0, lv.z - sh.board, sh.depth, sh.y1 - sh.y0, sh.board, wood);
     // ドラッグ中の本がこの段に入るなら、差し込んだあとの並びで描く
     const hot = drag && drag.target.kind === 'level' && drag.target.level === li && drag.target.ok ? drag.target : null;
     let ids = (s.levels[li] ?? []).filter((id) => id !== drag?.id);
@@ -326,8 +344,14 @@ function bookshelf(room: RoomDef, sh: BookshelfDef, s: RoomState, ui: SceneUi): 
       out += storedItem(room, ui, sl.id, pose, 'shelf');
     }
   });
-  out += box(0, sh.y0, sh.height - sh.board, sh.depth, sh.y1 - sh.y0, sh.board, C.wood);
-  out += box(0, sh.y1 - sh.side, 0, sh.depth, sh.side, sh.height, C.wood);
+  out += box(0, sh.y0, sh.height - sh.board, sh.depth, sh.y1 - sh.y0, sh.board, wood);
+  out += box(0, sh.y1 - sh.side, 0, sh.depth, sh.side, sh.height, wood);
+  // ナイトテーブルの天板の目覚まし時計
+  if (sh.clockSpots)
+    for (const sp of spotsOf(room)
+      .filter((x) => x.kind === 'clock')
+      .sort((p, q) => p.y - q.y))
+      out += spotContent(room, s, ui, sp);
   return out;
 }
 
@@ -353,6 +377,23 @@ function freeMark(room: RoomDef, sp: Spot, hot: boolean): string {
   if (sp.kind === 'fruit') return flatCircle(sp.x, sp.y, sp.z + 0.01, room.shapes.apple.w / 2, 'none', cls);
   if (sp.kind === 'spice') return flatCircle(sp.x, sp.y, sp.z + 0.01, room.shapes.bottle.w / 2, 'none', cls);
   if (sp.kind === 'plant' || sp.kind === 'bigPot' || sp.kind === 'smallPot') return flatCircle(sp.x, sp.y, sp.z + 0.01, (room.shapes[sp.kind].w / 2) * 0.8, 'none', cls);
+  // 寝室：枕（マットレスの上の四角）、ぬいぐるみ・時計（丸）、フック（つるした形の四角）
+  if (sp.kind === 'pillow') {
+    const [u, v] = [room.shapes.pillow.d / 2, room.shapes.pillow.w / 2];
+    return poly(
+      [
+        [sp.x - u, sp.y - v, sp.z + 0.01],
+        [sp.x + u, sp.y - v, sp.z + 0.01],
+        [sp.x + u, sp.y + v, sp.z + 0.01],
+        [sp.x - u, sp.y + v, sp.z + 0.01],
+      ],
+      'none',
+      cls,
+    );
+  }
+  if (sp.kind === 'plush') return flatCircle(sp.x, sp.y, sp.z + 0.01, 0.2, 'none', cls);
+  if (sp.kind === 'clock') return flatCircle(sp.x, sp.y, sp.z + 0.01, 0.16, 'none', cls);
+  if (sp.kind === 'bag') return rectX(sp.x + 0.13, sp.y - 0.26, sp.y + 0.26, sp.z - 0.5, sp.z - 0.06, 'none', cls);
   if (sp.kind === 'cloth') {
     const [u, v] = [room.shapes.shirt.w / 2, room.shapes.shirt.d / 2];
     return poly(
@@ -374,11 +415,12 @@ function freeMark(room: RoomDef, sp: Spot, hot: boolean): string {
 function spotContent(room: RoomDef, s: RoomState, ui: SceneUi, sp: Spot): string {
   const drag = ui.drag;
   const held = s.spots[sp.id];
-  const pose: Pose = { x: sp.x, y: sp.y, z: sp.z, face: sp.face, lying: false };
+  // つるす置き場（フック）は、物の上の端がフックの高さ
+  const pose = (id: string): Pose => ({ x: sp.x, y: sp.y, z: sp.hang ? sp.z - (shapeOf(room, id)?.h ?? 0) : sp.z, face: sp.face, lying: false });
   const hot = !!drag && drag.target.kind === 'spot' && drag.target.spot === sp.id && drag.target.ok;
-  if (held && held !== drag?.id) return storedItem(room, ui, held, pose, 'spot');
+  if (held && held !== drag?.id) return storedItem(room, ui, held, pose(held), 'spot');
   const dragged = drag ? itemOf(room, drag.id) : undefined;
-  return freeMark(room, sp, hot) + (hot && dragged ? ghostItem(room, dragged, pose) : '');
+  return freeMark(room, sp, hot) + (hot && dragged ? ghostItem(room, dragged, pose(dragged.id)) : '');
 }
 
 /**
@@ -603,6 +645,145 @@ function spiceRack(room: RoomDef, r: SpiceRackDef, s: RoomState, ui: SceneUi): s
     out += lines([[[r.x0, r.depth - 0.03, bz + r.board + 0.16], [r.x1, r.depth - 0.03, bz + r.board + 0.16]]], shade(C.rack, -0.1), 2.2);
   }
   out += box(r.x0, 0.05, top, r.x1 - r.x0, r.depth - 0.05, r.board, C.rack);
+  return out;
+}
+
+
+/** 寝室のベッドの、乱れた布団の上の面の輪郭（u は布団の頭のほうの端から足へ 0〜1、v は奥から手前へ 0〜1、高さはマットレスの上から） */
+const RUMPLED: [number, number, number][] = [
+  [0.06, 0.32, 0.16],
+  [0.16, 0.1, 0.22],
+  [0.38, 0.04, 0.17],
+  [0.6, 0.13, 0.27],
+  [0.84, 0.06, 0.15],
+  [0.93, 0.3, 0.2],
+  [0.86, 0.55, 0.12],
+  [0.94, 0.76, 0.18],
+  [0.78, 1.04, 0.1],
+  [0.52, 1.06, 0.15],
+  [0.28, 1.0, 0.2],
+  [0.1, 0.86, 0.1],
+  [0.02, 0.6, 0.22],
+];
+
+/**
+ * 寝室のベッド。台 → 頭の板 → マットレス（シーツ）→ 枕 → 布団（整えてある：平らで、ふちが下に垂れる。頭のほうに白い折り返し。
+ * 乱れている：くしゃっと寄って、しわとふくらみ、手前に垂れ下がり、めくれた白い裏。シーツが見える）→ ぬいぐるみ → 足の板
+ */
+function bed(room: RoomDef, b: BedDef, s: RoomState, ui: SceneUi): string {
+  const W = b.y1 - b.y0;
+  const base = 0.45;
+  const L = b.length;
+  let out = box(b.head, b.y0, 0, L - b.head, W, base, C.bedFrame);
+  out += box(0, b.y0 - 0.04, 0, b.head, W + 0.08, b.headH, C.bedFrame);
+  out += rectX(b.head + 0.002, b.y0 + 0.12, b.y1 - 0.12, b.mattressZ + 0.12, b.headH - 0.15, shade(C.bedFrame, 0.18), 'stroke="none"');
+  out += box(b.head, b.y0 + 0.03, base, L - b.head - 0.12, W - 0.06, b.mattressZ - base, C.sheet);
+  const sorted = (k: Spot['kind']) =>
+    spotsOf(room)
+      .filter((x) => x.furniture === 'bed' && x.kind === k)
+      .sort((p, q) => p.y - q.y);
+  for (const sp of sorted('pillow')) out += spotContent(room, s, ui, sp);
+  // 布団（整えたときは、少し上から下りてポンと弾む）
+  const pop = popMotion(ui.anims.get(BED_ANIM_KEY), ui.now);
+  const top = b.mattressZ + DUVET_H + pop.lift;
+  const x0 = b.duvetX0;
+  const x1 = L - 0.1;
+  let duvet = '';
+  if (!s.messyBed) {
+    duvet += box(x0, b.y0 - 0.02, 0.5, x1 - x0, W + 0.05, top - 0.5, C.duvet);
+    // 頭のほうの白い折り返しと、キルトの線
+    duvet += poly([[x0, b.y0 - 0.02, top + 0.005], [x0 + 0.38, b.y0 - 0.02, top + 0.005], [x0 + 0.38, b.y1 + 0.03, top + 0.005], [x0, b.y1 + 0.03, top + 0.005]], C.duvetIn, 'stroke="none"');
+    duvet += lines(
+      [
+        [[x0 + 0.38, b.y0 - 0.02, top + 0.006], [x0 + 0.38, b.y1 + 0.03, top + 0.006]],
+        ...[0.25, 0.5, 0.75].map((k): V3[] => [[x0 + 0.5, b.y0 + W * k, top + 0.006], [x1 - 0.1, b.y0 + W * k, top + 0.006]]),
+      ],
+      shade(C.duvet, -0.18),
+      1,
+    );
+  } else {
+    const P = (u: number, v: number, h: number): V3 => [x0 + 0.1 + u * (x1 - x0 - 0.2), b.y0 + v * W, b.mattressZ + h + pop.lift];
+    const outline = RUMPLED.map(([u, v, h]) => P(u, v, h));
+    // 手前に垂れ下がった所（裏の白も少し見える）
+    duvet += poly([P(0.26, 1.0, 0.18), P(0.56, 1.06, 0.12), [x0 + 0.1 + 0.6 * (x1 - x0 - 0.2), b.y1 + 0.08, 0.22], [x0 + 0.1 + 0.4 * (x1 - x0 - 0.2), b.y1 + 0.1, 0.12], [x0 + 0.1 + 0.22 * (x1 - x0 - 0.2), b.y1 + 0.07, 0.3]], shade(C.duvet, -0.22), 'stroke="none"');
+    duvet += poly(outline, C.duvet, `stroke="${shade(C.duvet, -0.35)}" stroke-width="1"`);
+    // ふくらみ（明るい所）
+    duvet += polys(
+      [
+        [P(0.2, 0.25, 0.22), P(0.42, 0.18, 0.24), P(0.5, 0.42, 0.26), P(0.28, 0.5, 0.22)],
+        [P(0.55, 0.55, 0.2), P(0.75, 0.48, 0.2), P(0.8, 0.7, 0.18), P(0.6, 0.8, 0.18)],
+      ],
+      shade(C.duvet, 0.25),
+      'stroke="none"',
+    );
+    // しわ
+    duvet += lines(
+      [
+        [P(0.12, 0.4, 0.2), P(0.3, 0.6, 0.22), P(0.45, 0.62, 0.2)],
+        [P(0.5, 0.2, 0.24), P(0.62, 0.38, 0.22), P(0.6, 0.5, 0.2)],
+        [P(0.3, 0.85, 0.18), P(0.48, 0.8, 0.16), P(0.58, 0.92, 0.14)],
+        [P(0.72, 0.2, 0.2), P(0.85, 0.36, 0.18)],
+      ],
+      shade(C.duvet, -0.3),
+      1.1,
+    );
+    // めくれた角（白い裏）
+    duvet += poly([P(0.74, 0.74, 0.2), P(0.95, 0.77, 0.19), P(0.82, 0.97, 0.12)], C.duvetIn, `stroke="${shade(C.duvetIn, -0.3)}" stroke-width=".9"`);
+  }
+  const [cx, cy] = [(x0 + x1) / 2, (b.y0 + b.y1) / 2];
+  out += `<g class="duvet${s.messyBed ? ' messy' : ''}"${popTransform({ x: cx, y: cy, z: b.mattressZ, face: 'x', lying: false }, pop.scale)}>${duvet}</g>`;
+  for (const sp of sorted('plush')) out += spotContent(room, s, ui, sp);
+  out += box(L - 0.1, b.y0 - 0.04, 0, 0.1, W + 0.08, b.footH, C.bedFrame);
+  return out;
+}
+
+/**
+ * 寝室のクローゼット（扉なし）。背板 → 奥の側板 → 底板 → 棒 → かけた洋服（奥から。つまんでいる洋服が入るなら、かけたあとの並びで）
+ * → 空いている所の点線 → 天板 → 手前の側板
+ */
+function closet(room: RoomDef, c: ClosetDef, s: RoomState, ui: SceneUi): string {
+  const { a, b, pitch } = railRange(c);
+  const drag = ui.drag;
+  let out = box(c.x0, 0, 0, c.x1 - c.x0, 0.05, c.height, C.closetBack);
+  out += box(c.x0, 0, 0, c.side, c.depth, c.height, C.closet);
+  out += box(a, 0, 0, b - a, c.depth, c.board, C.closet);
+  const ry = c.depth / 2;
+  out += lines([[[a, ry, c.railZ + 0.02], [b, ry, c.railZ + 0.02]]], C.rail, 3.2);
+  const hot = drag && drag.target.kind === 'rail' && drag.target.ok ? drag.target : null;
+  let ids = (s.rail ?? []).filter((id) => id !== drag?.id);
+  if (hot && drag) ids = hangGarment(room, { levels: [], spots: {}, floor: {}, trash: {}, rail: ids }, drag.id, hot.index).rail ?? ids;
+  const slots = railSlots(room, ids);
+  for (const sl of slots) {
+    const sh = shapeOf(room, sl.id);
+    const it = itemOf(room, sl.id);
+    if (!sh || !it) continue;
+    const pose: Pose = { x: sl.x, y: ry, z: c.railZ - sh.h, face: 'y', lying: false };
+    if (drag && sl.id === drag.id) out += ghostItem(room, it, pose);
+    else out += storedItem(room, ui, sl.id, pose, 'rail');
+  }
+  // 空いているところ（手前の端）を点線で
+  const used = a + pitch * slots.length;
+  if (b - used > pitch * 0.5) out += rectY(c.depth - 0.04, used + 0.04, b - 0.04, c.railZ - 1.0, c.railZ - 0.08, 'none', `class="free${hot ? ' hot' : ''}" data-rail="1"`);
+  out += box(c.x0, 0, c.height - c.board, c.x1 - c.x0, c.depth, c.board, C.closet);
+  out += box(c.x1 - c.side, 0, 0, c.side, c.depth, c.height, C.closet);
+  return out;
+}
+
+/** 寝室の左の壁のフック（横の板と、壁から出た木の釘）と、つるしたかばん・帽子（奥から） */
+function hooksSvg(room: RoomDef, h: HooksDef, s: RoomState, ui: SceneUi): string {
+  let out = box(0, h.y0, h.z - 0.1, 0.06, h.y1 - h.y0, 0.24, C.hookBoard);
+  const spots = spotsOf(room)
+    .filter((x) => x.furniture === 'hooks')
+    .sort((p, q) => p.y - q.y);
+  out += lines(
+    spots.map((sp): V3[] => [
+      [0.06, sp.y, h.z - 0.02],
+      [HOOK_OUT + 0.1, sp.y, h.z + 0.04],
+    ]),
+    shade(C.hookBoard, -0.3),
+    3,
+  );
+  for (const sp of spots) out += spotContent(room, s, ui, sp);
   return out;
 }
 
@@ -880,6 +1061,16 @@ function scene(room: RoomDef, s: RoomState, ui: SceneUi): Drawable[] {
   if (co) ds.push({ box: { x0: co.x0, y0: 0, z0: 0, x1: co.x1, y1: co.depth, z1: co.height + BURNER_H + room.shapes.pot.h }, layer: 0, svg: counter(room, co, s, ui) });
   const sr = room.spiceRack;
   if (sr) ds.push({ box: { x0: sr.x0, y0: 0, z0: sr.z - 0.15, x1: sr.x1, y1: sr.depth, z1: sr.z + sr.rows * (sr.board + sr.gap) + sr.board + 0.15 }, layer: 0, svg: spiceRack(room, sr, s, ui) });
+  // 寝室
+  const bed0 = room.bed;
+  if (bed0) ds.push({ box: { x0: 0, y0: bed0.y0 - 0.04, z0: 0, x1: bed0.length, y1: bed0.y1 + 0.1, z1: bed0.headH }, layer: 0, svg: bed(room, bed0, s, ui) });
+  const cl = room.closet;
+  if (cl) ds.push({ box: { x0: cl.x0, y0: 0, z0: 0, x1: cl.x1, y1: cl.depth, z1: cl.height }, layer: 0, svg: closet(room, cl, s, ui) });
+  const hk = room.hooks;
+  if (hk) {
+    const bagH = Math.max(0, ...room.items.filter((it) => room.shapes[it.shape].kind === 'bag').map((it) => room.shapes[it.shape].h));
+    ds.push({ box: { x0: 0, y0: hk.y0, z0: hk.z - bagH - 0.1, x1: HOOK_OUT * 2, y1: hk.y1, z1: hk.z + 0.15 }, layer: 0, svg: hooksSvg(room, hk, s, ui) });
+  }
   ds.push(
     { box: { x0: bin.x - bin.r, y0: bin.y - bin.r, z0: 0, x1: bin.x + bin.r, y1: bin.y + bin.r, z1: bin.h }, layer: 0, svg: binSvg(room, binHot, binWobble(ui.binBump, ui.now)) },
     ...floorItems(room, s, ui),
@@ -966,6 +1157,10 @@ function sparkles(room: RoomDef, ui: SceneUi): string {
   if (co) spots.push([(co.stove.x0 + co.stove.x1) / 2, co.depth, co.height + 0.4], [(co.basket.x0 + co.basket.x1) / 2, co.depth, co.height + 0.3]);
   const sr = room.spiceRack;
   if (sr) spots.push([(sr.x0 + sr.x1) / 2, sr.depth, sr.z + sr.gap]);
+  const bd = room.bed;
+  if (bd) spots.push([(bd.duvetX0 + bd.length) / 2, bd.y1, bd.mattressZ + 0.4]);
+  const cl = room.closet;
+  if (cl) spots.push([(cl.x0 + cl.x1) / 2, cl.depth, cl.railZ - 0.6]);
   const k = Math.sin(Math.PI * u);
   return spots
     .map(([x, y, z], i) => {

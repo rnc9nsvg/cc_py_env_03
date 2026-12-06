@@ -8,13 +8,13 @@ import { isSoundOn, play, setSoundOn, unlock } from './sound';
 import { birdPose } from './state/bird';
 import { catPose } from './state/cat';
 import { callNow, makeHouse, tickHome, type Home } from './state/house';
-import { floorPose, fold, insertBook, isClean, isSpread, kindOf, liftOut, locate, messCount, placeOnFloor, putInSpot, putOnStack, throwAway } from './state/room';
+import { floorPose, fold, hangGarment, insertBook, isClean, isSpread, kindOf, liftOut, locate, makeBed, messCount, placeOnFloor, putInSpot, putOnStack, throwAway } from './state/room';
 import { isVisiting, type VisitConfig } from './state/visit';
 import type { Kind, Pose, RoomState, TrashKind } from './types';
 import { clampCamera, edgePush, initialCamera, panBy, viewOf, zoomAround, type Camera } from './view/camera';
 import { roomViewBox } from './view/layout';
-import { renderScene, type Anim, type Toss } from './view/render';
-import { pickAt, targetAt, type Target } from './view/targets';
+import { BED_ANIM_KEY, renderScene, type Anim, type Toss } from './view/render';
+import { duvetHit, pickAt, targetAt, type Target } from './view/targets';
 
 const $ = <T extends Element>(sel: string) => document.querySelector(sel) as T;
 const svg = $<SVGSVGElement>('#room');
@@ -53,6 +53,8 @@ const roomParam = homes.findIndex((h) => h.room.id === url.searchParams.get('roo
 /** いま見ている部屋 */
 let home: Home = homes[Math.max(0, roomParam)] as Home;
 const anims = new Map<string, Anim>();
+/** 布団を整えたときの動き（anims のキー） */
+const BED_ANIM = BED_ANIM_KEY;
 /** ゴミ箱に吸い込まれている途中のゴミと、最後にゴミ箱に入った時刻 */
 let tosses: Toss[] = [];
 let binBump: number | null = null;
@@ -115,6 +117,11 @@ const HINT: Record<Kind, string> = {
   pan: '鍋・フライパン：コンロの空いている口へ',
   fruit: '果物：果物かごの空いている所へ',
   spice: '調味料：調味料ラックの空いている所へ',
+  pillow: '枕：ベッドの頭のほうへ',
+  plush: 'ぬいぐるみ：ベッドの足のほうへ',
+  garment: '洋服：クローゼットのハンガーへ',
+  clock: '時計：ナイトテーブルの上へ',
+  bag: 'かばん・帽子：壁のフックへ',
 };
 const TRASH_NAME: Record<TrashKind, string> = { paper: '紙くず', snack: 'お菓子の袋', twig: '小枝', leaf: '葉っぱ', fallen: '落ち葉' };
 
@@ -122,7 +129,7 @@ const TRASH_NAME: Record<TrashKind, string> = { paper: '紙くず', snack: 'お�
 function renderInfo(): void {
   const id = drag?.id ?? selected;
   const room = home.room;
-  let text = room.bin.bag ? '鉢は大きさに合う台へ。落ち葉は落ち葉の袋へ' : '物をつまんで、あるべき場所へ。ゴミはゴミ箱へ';
+  let text = room.bin.bag ? '鉢は大きさに合う台へ。落ち葉は落ち葉の袋へ' : room.bed ? '物はあるべき場所へ。布団はタップで整える' : '物をつまんで、あるべき場所へ。ゴミはゴミ箱へ';
   if (id) {
     const k = kindOf(room, home.state, id);
     const t = home.state.trash[id];
@@ -130,6 +137,8 @@ function renderInfo(): void {
     else if (k === 'cloth' && isSpread(home.state, id)) text = '服：タップしてたたんでから、服の棚へ';
     // 庭の植木鉢は、ひな壇の下の段
     else if (k === 'plant' && room.plantStand) text = `${kindName(room, k)}：ひな壇の下の段へ`;
+    // 寝室の本は、ナイトテーブルの棚
+    else if (k === 'book' && room.bookshelf?.clockSpots) text = '本：ナイトテーブルの棚へ';
     else if (k && k !== 'trash') text = HINT[k];
   }
   if (infoEl.textContent !== text) infoEl.textContent = text;
@@ -179,11 +188,12 @@ function floorTurn(id: string): boolean {
 
 /** しまえなかったときの、短いひとこと */
 function whyText(t: Target): string | null {
-  if ((t.kind !== 'level' && t.kind !== 'spot' && t.kind !== 'stack') || t.ok) return null;
-  if (t.why === 'full') return t.kind === 'stack' ? 'ここはもういっぱい' : 'この段はいっぱい';
+  if ((t.kind !== 'level' && t.kind !== 'spot' && t.kind !== 'stack' && t.kind !== 'rail') || t.ok) return null;
+  if (t.why === 'full') return t.kind === 'level' ? 'この段はいっぱい' : 'ここはもういっぱい';
   if (t.why === 'taken') return 'ここはもう入ってる';
   if (t.why === 'spread') return 'たたんでからしまう';
   if (t.kind === 'level') return 'ここは本の段';
+  if (t.kind === 'rail') return 'ここは洋服の場所';
   const sp = t.kind === 'stack' ? stackOf(home.room, t.stack) : spotOf(home.room, t.spot);
   return sp ? `ここは${kindName(home.room, sp.kind)}の場所` : null;
 }
@@ -194,6 +204,15 @@ function foldCloth(id: string): boolean {
   selected = null;
   setState(fold(home.room, home.state, id));
   pop(id);
+  play('fold');
+  return true;
+}
+
+/** 乱れた布団を整える（布団をタップしたとき）。整えたら true */
+function smoothBed(X: number, Y: number, tol: number): boolean {
+  if (!home.state.messyBed || !duvetHit(home.room, X, Y, tol)) return false;
+  setState(makeBed(home.state));
+  pop(BED_ANIM);
   play('fold');
   return true;
 }
@@ -213,10 +232,11 @@ function toss(id: string, from: { X: number; Y: number } | null): void {
 
 function drop(id: string, t: Target, from: { X: number; Y: number } | null): void {
   selected = null;
-  if (t.kind === 'level' || t.kind === 'spot' || t.kind === 'stack') {
+  if (t.kind === 'level' || t.kind === 'spot' || t.kind === 'stack' || t.kind === 'rail') {
     if (t.ok) {
       if (t.kind === 'level') setState(insertBook(home.room, home.state, id, t.level, t.index));
       else if (t.kind === 'spot') setState(putInSpot(home.room, home.state, id, t.spot));
+      else if (t.kind === 'rail') setState(hangGarment(home.room, home.state, id, t.index));
       else setState(putOnStack(home.room, home.state, id, t.stack));
       pop(id);
       // お皿・お椀を重ねたときは「カチャッ」
@@ -248,6 +268,7 @@ const pointer = installPointer(svg, {
     dirty = true;
   },
   fold: foldCloth,
+  makeBed: smoothBed,
   pickAt: (X, Y, tol, floorTol) => pickAt(home.room, home.state, X, Y, tol, floorTol),
   targetAt: (id, X, Y, snap) => targetAt(home.room, lifted(id), id, X, Y, snap),
   dragMove: (id, X, Y, lift, target) => {

@@ -21,7 +21,7 @@ describe('家（部屋ごとの状態と、猫か鳥）', () => {
     expect(roomSeed(42, 1)).toBe(roomSeed(42, 1));
     const homes = makeHouse(ROOMS, 42);
     expect(homes[0]!.state).toEqual(initialState(LIVING, 42));
-    expect(homes.map((h) => h.room.id)).toEqual(['living', 'kids', 'study', 'kitchen', 'garden']);
+    expect(homes.map((h) => h.room.id)).toEqual(['living', 'kids', 'study', 'kitchen', 'bedroom', 'garden']);
   });
 
   it('同じシードなら、時間を進めたあとも同じ', () => {

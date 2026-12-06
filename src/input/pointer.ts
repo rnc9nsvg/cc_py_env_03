@@ -2,11 +2,12 @@ import { CONFIG } from '../config';
 import type { Target } from '../view/targets';
 
 /**
- * タップ2回で、選んでいる物をそこに置くか：入る段・置き場・重ねる所・ゴミ箱をタップしたとき。
- * そこに物があっても、選び直しにしない（段の中の本をタップしても差し込みになる。重ねたお皿をタップしても、その上に重なる）
+ * タップ2回で、選んでいる物をそこに置くか：入る段・置き場・重ねる所・クローゼットの棒・ゴミ箱をタップしたとき。
+ * そこに物があっても、選び直しにしない（段の中の本をタップしても差し込みになる。重ねたお皿をタップしても、その上に重なる。
+ * かけてある洋服をタップしても、そこにかかる）
  */
 export function placesOnTap(t: Target): boolean {
-  return (t.kind === 'level' || t.kind === 'spot' || t.kind === 'stack' || t.kind === 'bin') && t.ok;
+  return (t.kind === 'level' || t.kind === 'spot' || t.kind === 'stack' || t.kind === 'rail' || t.kind === 'bin') && t.ok;
 }
 
 /** 操作の受け取り側（main.ts）。状態の変更と描画はそっちでやる */
@@ -16,6 +17,8 @@ export interface PointerHost {
   select(id: string | null): void;
   /** タップした物が広げてある服なら、たたむ（たためたら true。選ぶのはしない） */
   fold(id: string): boolean;
+  /** SVG の座標 X, Y が乱れた布団の上なら、整える（整えたら true。tol は SVG の単位） */
+  makeBed(X: number, Y: number, tol: number): boolean;
   /**
    * SVG の座標 X, Y でつかめる物（tol は SVG の単位。物からこれだけ外れていてもつかむ）。
    * floorTol（SVG の単位）の近さに手前の床の物があれば、しまってある物より床の物を先にする
@@ -212,12 +215,28 @@ export function installPointer(svg: SVGSVGElement, host: PointerHost): PointerCo
   // iPhone の Safari：部屋の上でのピンチで、ページ全体が拡大されないように
   svg.addEventListener('gesturestart', (e) => e.preventDefault());
 
-  /** タップ：広げてある服ならたたむ。ほかの物は、選ぶ → 置きたい場所をタップ */
+  /** タップした所が乱れた布団なら整える。exact なら、布団にじかに触れたときだけ（近さの余裕なし） */
+  const smooth = (e: PointerEvent, exact = false) => {
+    const p = toSvg(svg, e.clientX, e.clientY);
+    return host.makeBed(p.X, p.Y, exact ? 0 : F.pickPx * p.scale);
+  };
+  /** 物にじかに触れていない（近くの物をつかむ）タップか */
+  const offItem = (e: PointerEvent) => {
+    const p = toSvg(svg, e.clientX, e.clientY);
+    return host.pickAt(p.X, p.Y, 0, 0) === null;
+  };
+
+  /**
+   * タップ：広げてある服ならたたむ。乱れた布団なら整える。ほかの物は、選ぶ → 置きたい場所をタップ。
+   * 布団の上のぬいぐるみ・枕の近くでも、物にじかに触れていなくて布団にじかに触れていれば、布団を整える
+   */
   const tap = (itemId: string | null, e: PointerEvent) => {
     if (itemId && host.fold(itemId)) return;
+    const near = itemId !== null && offItem(e);
     const sel = host.selected();
     if (!sel) {
-      if (itemId) host.select(itemId);
+      if (!itemId) smooth(e);
+      else if (!(near && smooth(e, true))) host.select(itemId);
       return;
     }
     if (itemId === sel) {
@@ -231,6 +250,12 @@ export function installPointer(svg: SVGSVGElement, host: PointerHost): PointerCo
       return;
     }
     // ほかの物をタップしたら、そっちを選び直す
+    if (itemId && !near) {
+      host.select(itemId);
+      return;
+    }
+    // 乱れた布団をタップしたら、整える（選んでいる物はそのまま）
+    if (smooth(e, near)) return;
     if (itemId) {
       host.select(itemId);
       return;

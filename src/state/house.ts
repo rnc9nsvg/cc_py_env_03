@@ -1,7 +1,7 @@
 import { createRng } from '../lib/rng';
 import type { Pose, RoomDef, RoomState } from '../types';
 import { birdPose } from './bird';
-import { addTrash, initialState, locate, placeOnFloor, stackIds, storedPose } from './room';
+import { addTrash, initialState, locate, placeOnFloor, rumpleBed, stackIds, storedPose } from './room';
 import { isVisiting, visitNow, visitTick, type Visit, type VisitConfig } from './visit';
 
 /**
@@ -57,6 +57,12 @@ export function runSteps(h: Home, now: number, busyId: string | null): Fall[] {
   const v = h.visit;
   if (v.mode === 'cat') {
     const plan = v.plan;
+    // ベッドに乗ったら、布団が乱れる
+    const rk = `cat${plan.start}:rumple`;
+    if (plan.rumpleAt !== undefined && plan.rumpleAt <= now && !h.done.has(rk)) {
+      h.done.add(rk);
+      h.state = rumpleBed(h.room, h.state);
+    }
     for (const st of plan.steps) {
       const key = `cat${plan.start}:${st.id}`;
       if (st.at > now || h.done.has(key)) continue;
@@ -68,7 +74,9 @@ export function runSteps(h: Home, now: number, busyId: string | null): Fall[] {
           ? l.at === 'shelf' && l.level === st.from.level
           : st.from.at === 'stack'
             ? l.at === 'stack' && l.stack === st.from.stack && l.index === stackIds(h.state, l.stack).length - 1
-            : l.at === 'spot' && l.spot === st.from.spot;
+            : st.from.at === 'rail'
+              ? l.at === 'rail'
+              : l.at === 'spot' && l.spot === st.from.spot;
       if (!same || busyId === st.id) continue;
       const from = storedPose(h.room, h.state, st.id);
       if (!from) continue;

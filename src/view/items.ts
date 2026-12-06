@@ -3,7 +3,7 @@ import { extentOf, trashExtent } from '../state/room';
 import type { ItemDef, Pose, RoomDef, TrashDef } from '../types';
 import { box, circleOn, flatCircle, ghostBox, lines, pillow, plane, poly, polys, rectX, rectY, roundRect, shade, slab, tube, xy, type V3 } from './iso-svg';
 
-/** 物（本・おもちゃ・マグ・クッション・植木鉢・服・庭の大きい鉢と小さい鉢・キッチンの食器と鍋と果物と調味料）とゴミの形を、SVG の文字列にする。形は、物の大きさの箱からはみ出さないように描く（つかむ判定は箱で計算するので） */
+/** 物（本・おもちゃ・マグ・クッション・植木鉢・服・庭の大きい鉢と小さい鉢・キッチンの食器と鍋と果物と調味料・寝室の枕とぬいぐるみと洋服と時計とかばんと帽子）とゴミの形を、SVG の文字列にする。形は、物の大きさの箱からはみ出さないように描く（つかむ判定は箱で計算するので） */
 
 const PAGE = '#f7f1e3';
 const PAPER = '#f6f3ec';
@@ -695,6 +695,289 @@ function bottle(room: RoomDef, it: ItemDef, pose: Pose): string {
   );
 }
 
+
+/** 枕：ふくらんだ四角（角の少しとがった形）、ふちのパイピング、まんなかのくぼみ */
+function pillowItem(room: RoomDef, it: ItemDef, pose: Pose): string {
+  const { x0, y0, z0, dz } = corner(room, it, pose);
+  const sh = room.shapes[it.shape];
+  const [W, D] = [sh.w, sh.d];
+  const z1 = z0 + dz;
+  const at =
+    (z: number, k: number): ((a: number, b: number) => V3) =>
+    (a, b) =>
+      topPlane(x0, y0, z, pose.face)(k + a, k + b);
+  const top = pillow(at(z1, 0), W, D, Math.min(W, D) * 0.14);
+  const bottom = pillow(at(z0 + 0.02, 0.02), W - 0.04, D - 0.04, Math.min(W, D) * 0.08);
+  const dent = pillow(at(z1, Math.min(W, D) * 0.3), W - Math.min(W, D) * 0.6, D - Math.min(W, D) * 0.6, Math.min(W, D) * 0.05);
+  return (
+    slab(top, bottom, shade(it.color, -0.3), it.color) +
+    poly(dent, shade(it.color, -0.07), NO_LINE) +
+    poly(top, 'none', `stroke="${shade(it.color, -0.32)}" stroke-width="1.3"`)
+  );
+}
+
+/** ぬいぐるみ（くま・うさぎ）：画面の上の平らな絵。すわった体、おなか、腕、足の裏、頭と耳、鼻づら、目 */
+function plush(it: ItemDef, pose: Pose): string {
+  const S = CONFIG.view.unitPx;
+  const [X, Yb] = xy(pose.x, pose.y, pose.z);
+  const c = it.color;
+  const line = shade(c, -0.42);
+  const light = shade(c, 0.5);
+  const o = `stroke="${line}" stroke-width="1.1"`;
+  const f = (n: number) => n.toFixed(1);
+  const E = (cx: number, cy: number, rx: number, ry: number, fill: string, extra = o) =>
+    `<ellipse cx="${f(X + cx * S)}" cy="${f(Yb - cy * S)}" rx="${f(rx * S)}" ry="${f(ry * S)}" fill="${fill}" ${extra}/>`;
+  const rabbit = it.shape === 'rabbit';
+  let out = '';
+  if (rabbit) {
+    // 長い耳（内側はピンク）
+    out += E(-0.06, 0.56, 0.045, 0.13, c) + E(0.06, 0.56, 0.045, 0.13, c);
+    out += E(-0.06, 0.55, 0.022, 0.09, '#f4a9b8', NO_LINE) + E(0.06, 0.55, 0.022, 0.09, '#f4a9b8', NO_LINE);
+  } else {
+    out += E(-0.115, 0.54, 0.06, 0.055, c) + E(0.115, 0.54, 0.06, 0.055, c);
+    out += E(-0.115, 0.54, 0.03, 0.028, light, NO_LINE) + E(0.115, 0.54, 0.03, 0.028, light, NO_LINE);
+  }
+  const bodyR = rabbit ? 0.16 : 0.19;
+  // 足（足の裏が見える）→ 体 → おなか → 腕 → 頭 → 顔
+  out += E(-0.12, 0.05, 0.075, 0.055, c) + E(0.12, 0.05, 0.075, 0.055, c);
+  out += E(-0.12, 0.05, 0.04, 0.032, light, NO_LINE) + E(0.12, 0.05, 0.04, 0.032, light, NO_LINE);
+  out += E(0, 0.19, bodyR, 0.18, c);
+  out += E(0, 0.17, bodyR * 0.55, 0.11, light, NO_LINE);
+  out += E(-bodyR * 0.95, 0.22, 0.055, 0.09, c) + E(bodyR * 0.95, 0.22, 0.055, 0.09, c);
+  out += E(0, 0.42, rabbit ? 0.13 : 0.15, rabbit ? 0.12 : 0.135, c);
+  out += E(0, 0.385, 0.065, 0.045, light, NO_LINE);
+  out += E(0, 0.405, 0.022, 0.016, '#3d342c', NO_LINE);
+  out += E(-0.055, 0.45, 0.018, 0.02, '#3d342c', NO_LINE) + E(0.055, 0.45, 0.018, 0.02, '#3d342c', NO_LINE);
+  // くまの首のリボン
+  if (!rabbit) out += `<path d="M${f(X - 0.09 * S)} ${f(Yb - 0.33 * S)}l${f(0.09 * S)} ${f(0.035 * S)}l${f(0.09 * S)} ${f(-0.035 * S)}v${f(0.07 * S)}l${f(-0.09 * S)} ${f(-0.035 * S)}l${f(-0.09 * S)} ${f(0.035 * S)}Z" fill="#d9534f" stroke="${shade('#d9534f', -0.4)}" stroke-width=".8"/>`;
+  return out;
+}
+
+/** 洋服の形。a は肩の幅の向き（0〜1）、t はえりの上（0）からすそ（1）まで */
+const GARMENT: Record<'dress' | 'blouse' | 'jacket', [number, number][]> = {
+  dress: [
+    [0.37, 0],
+    [0.14, 0.03],
+    [0.03, 0.14],
+    [0.2, 0.18],
+    [0.27, 0.36],
+    [0.02, 1],
+    [0.26, 0.97],
+    [0.5, 1],
+    [0.74, 0.97],
+    [0.98, 1],
+    [0.73, 0.36],
+    [0.8, 0.18],
+    [0.97, 0.14],
+    [0.86, 0.03],
+    [0.63, 0],
+    [0.5, 0.07],
+  ],
+  blouse: [
+    [0.38, 0],
+    [0.12, 0.04],
+    [0, 0.82],
+    [0.13, 0.86],
+    [0.2, 0.26],
+    [0.2, 1],
+    [0.8, 1],
+    [0.8, 0.26],
+    [0.87, 0.86],
+    [1, 0.82],
+    [0.88, 0.04],
+    [0.62, 0],
+    [0.5, 0.06],
+  ],
+  jacket: [
+    [0.36, 0],
+    [0.08, 0.04],
+    [0, 0.86],
+    [0.14, 0.89],
+    [0.18, 0.27],
+    [0.15, 1],
+    [0.85, 1],
+    [0.82, 0.27],
+    [0.86, 0.89],
+    [1, 0.86],
+    [0.92, 0.04],
+    [0.64, 0],
+    [0.5, 0.4],
+  ],
+};
+
+/** ハンガーの高さ（洋服の上の端から、えりの上まで。マス） */
+const HANGER = 0.12;
+
+/**
+ * 洋服（ワンピース・シャツ・ジャケット）。ハンガーにかけてある（立てた）ときは、薄い布の形とハンガー。
+ * 床では、平らに寝かせた形（えりが奥、すそが手前）
+ */
+function garment(room: RoomDef, it: ItemDef, pose: Pose): string {
+  const { x0, y0, z0, dx, dy, dz } = corner(room, it, pose);
+  const kind = it.shape as keyof typeof GARMENT;
+  const shape = GARMENT[kind];
+  const dark = shade(it.color, -0.3);
+  let P: (a: number, t: number) => V3;
+  let back: (a: number, t: number) => V3;
+  if (pose.lying) {
+    // 寝かせた：長さは横幅の向き（face が 'y' なら x）、肩の幅は奥行きの向き
+    const z1 = z0 + dz;
+    P = (a, t) => (pose.face === 'y' ? [x0 + t * dx, y0 + a * dy, z1] : [x0 + a * dx, y0 + t * dy, z1]);
+    back = (a, t) => {
+      const p = P(a, t);
+      return [p[0], p[1], z1 - 0.045];
+    };
+  } else {
+    // ハンガーにかけた：face が 'y' なら、布の面は x の大きい側（x = x0 + dx）。肩の幅は y、上から下へ z
+    const L = dz - HANGER;
+    const z1 = z0 + dz;
+    P = (a, t) => (pose.face === 'y' ? [x0 + dx, y0 + a * dy, z1 - HANGER - t * L] : [x0 + a * dx, y0 + dy, z1 - HANGER - t * L]);
+    back = (a, t) => {
+      const p = P(a, t);
+      return pose.face === 'y' ? [x0, p[1], p[2]] : [p[0], y0, p[2]];
+    };
+  }
+  const front = shape.map(([a, t]) => P(a, t));
+  let out = slab(front, shape.map(([a, t]) => back(a, t)), dark, it.color);
+  out += poly(front, 'none', `stroke="${shade(it.color, -0.4)}" stroke-width=".9"`);
+  const detail = shade(it.color, -0.25);
+  if (kind === 'dress') {
+    // 腰のリボンと、スカートのひだ
+    out += lines([[P(0.27, 0.36), P(0.73, 0.36)]], shade(it.color, -0.35), 2.2);
+    out += lines(
+      [
+        [P(0.4, 0.42), P(0.32, 0.95)],
+        [P(0.6, 0.42), P(0.68, 0.95)],
+      ],
+      detail,
+      0.9,
+    );
+  } else if (kind === 'blouse') {
+    // えり（三角2つ）、前立てとボタン、そで口
+    out += polys(
+      [
+        [P(0.38, 0), P(0.5, 0.06), P(0.44, 0.13)],
+        [P(0.62, 0), P(0.5, 0.06), P(0.56, 0.13)],
+      ],
+      shade(it.color, 0.35),
+      `stroke="${shade(it.color, -0.4)}" stroke-width=".8"`,
+    );
+    out += lines([[P(0.5, 0.06), P(0.5, 1)]], detail, 0.9);
+    out += polys(
+      [0.28, 0.48, 0.68, 0.88].map((t) => circleOn((a, b) => P(a, b), 0.5, t, 0.025, 6)),
+      shade(it.color, -0.45),
+      NO_LINE,
+    );
+    out += lines(
+      [
+        [P(0.02, 0.76), P(0.15, 0.8)],
+        [P(0.85, 0.8), P(0.98, 0.76)],
+      ],
+      detail,
+      1,
+    );
+  } else {
+    // えりの折り返し（V の字）、ボタン、ポケット
+    out += polys(
+      [
+        [P(0.36, 0), P(0.5, 0.4), P(0.4, 0.3), P(0.3, 0.08)],
+        [P(0.64, 0), P(0.5, 0.4), P(0.6, 0.3), P(0.7, 0.08)],
+      ],
+      shade(it.color, -0.22),
+      `stroke="${shade(it.color, -0.45)}" stroke-width=".8"`,
+    );
+    out += lines([[P(0.5, 0.4), P(0.5, 1)]], shade(it.color, -0.4), 1);
+    out += polys(
+      [0.55, 0.72].map((t) => circleOn((a, b) => P(a, b), 0.53, t, 0.03, 6)),
+      '#e8d9b0',
+      NO_LINE,
+    );
+    out += lines(
+      [
+        [P(0.22, 0.74), P(0.38, 0.74)],
+        [P(0.62, 0.74), P(0.78, 0.74)],
+      ],
+      shade(it.color, -0.4),
+      1.2,
+    );
+  }
+  if (!pose.lying) {
+    // ハンガー：フックと、肩にかかる棒
+    const H = (a: number, b: number): V3 => {
+      const p = P(a, 0);
+      return [p[0] + (pose.face === 'y' ? 0.005 : 0), p[1] + (pose.face === 'x' ? 0.005 : 0), z0 + dz - b];
+    };
+    out += lines([[H(0.5, HANGER * 0.55), H(0.5, 0.03), H(0.56, 0.0), H(0.6, 0.04)]], '#8a8f94', 1.6);
+    out += lines([[H(0.12, HANGER + 0.04), H(0.5, HANGER * 0.55), H(0.88, HANGER + 0.04)]], '#a87c52', 2.4);
+  }
+  return out;
+}
+
+/** 目覚まし時計：画面の上の平らな絵。丸い体、白い文字盤と針、上の2つのベル、小さい足 */
+function clock(it: ItemDef, pose: Pose): string {
+  const S = CONFIG.view.unitPx;
+  const [X, Yb] = xy(pose.x, pose.y, pose.z);
+  const c = it.color;
+  const line = shade(c, -0.45);
+  const f = (n: number) => n.toFixed(1);
+  const cy = Yb - 0.2 * S;
+  const R = 0.16 * S;
+  return (
+    `<path d="M${f(X - R * 0.6)} ${f(cy + R * 0.7)}l${f(-R * 0.3)} ${f(R * 0.5)}M${f(X + R * 0.6)} ${f(cy + R * 0.7)}l${f(R * 0.3)} ${f(R * 0.5)}" stroke="${line}" stroke-width="2" stroke-linecap="round"/>` +
+    `<circle cx="${f(X - R * 0.62)}" cy="${f(cy - R * 0.98)}" r="${f(R * 0.38)}" fill="${shade(c, 0.1)}" stroke="${line}" stroke-width="1"/>` +
+    `<circle cx="${f(X + R * 0.62)}" cy="${f(cy - R * 0.98)}" r="${f(R * 0.38)}" fill="${shade(c, 0.1)}" stroke="${line}" stroke-width="1"/>` +
+    `<path d="M${X} ${f(cy - R)}v${f(-R * 0.3)}" stroke="${line}" stroke-width="1.6" stroke-linecap="round"/>` +
+    `<circle cx="${X}" cy="${f(cy)}" r="${f(R)}" fill="${c}" stroke="${line}" stroke-width="1.1"/>` +
+    `<circle cx="${X}" cy="${f(cy)}" r="${f(R * 0.74)}" fill="#fffaf0" stroke="${shade(c, -0.2)}" stroke-width=".8"/>` +
+    `<path d="M${X} ${f(cy)}L${X} ${f(cy - R * 0.55)}M${X} ${f(cy)}L${f(X + R * 0.4)} ${f(cy + R * 0.12)}" stroke="#3d342c" stroke-width="1.2" stroke-linecap="round"/>`
+  );
+}
+
+/** かばん：少し上がせまい厚みのある形、ふた、金具、持ち手 */
+function bag(room: RoomDef, it: ItemDef, pose: Pose): string {
+  const { x0, y0, z0, dx, dy, dz } = corner(room, it, pose);
+  // 前の面（face が 'x' なら x の大きい側、'y' なら y の大きい側）。u は横幅の向き
+  const W = pose.face === 'y' ? dx : dy;
+  const D = pose.face === 'y' ? dy : dx;
+  const at =
+    (depth: number) =>
+    (u: number, z: number): V3 =>
+      pose.face === 'y' ? [x0 + u, y0 + depth, z0 + z] : [x0 + depth, y0 + u, z0 + z];
+  const bodyH = dz * 0.64;
+  const outline = (depth: number): V3[] => {
+    const P = at(depth);
+    return [P(W * 0.04, bodyH * 0.12), P(W * 0.1, 0), P(W * 0.9, 0), P(W * 0.96, bodyH * 0.12), P(W * 0.88, bodyH), P(W * 0.12, bodyH)];
+  };
+  const F = at(D);
+  const mid = at(D / 2);
+  const handle = [mid(W * 0.28, bodyH * 0.92), mid(W * 0.32, dz * 0.92), mid(W * 0.5, dz - 0.02), mid(W * 0.68, dz * 0.92), mid(W * 0.72, bodyH * 0.92)];
+  return (
+    lines([handle], shade(it.color, -0.45), 3.4) +
+    lines([handle], shade(it.color, -0.1), 1.8) +
+    slab(outline(D), outline(0), shade(it.color, -0.3), it.color) +
+    poly([F(W * 0.12, bodyH), F(W * 0.88, bodyH), F(W * 0.92, bodyH * 0.5), F(W * 0.5, bodyH * 0.38), F(W * 0.08, bodyH * 0.5)], shade(it.color, -0.15), `stroke="${shade(it.color, -0.4)}" stroke-width=".8"`) +
+    poly(circleOn((u, z) => F(u, z), W * 0.5, bodyH * 0.42, 0.035, 8), '#e8c35a', `stroke="#a88a2e" stroke-width=".6"`)
+  );
+}
+
+/** 帽子：つばの広い帽子。つば、頭の入る所、リボン */
+function hat(room: RoomDef, it: ItemDef, pose: Pose): string {
+  const sh = room.shapes[it.shape];
+  const { x, y, z } = pose;
+  const R = (Math.min(sh.w, sh.d) / 2) * 0.98;
+  const r = R * 0.55;
+  const brim = 0.035;
+  // リボンは、明るい帽子なら赤、暗い帽子なら白
+  const n = parseInt(it.color.slice(1), 16);
+  const light = 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 140;
+  const ribbon = light ? '#c0504d' : '#f4f1ea';
+  return (
+    tube(x, y, z, R, R, brim, shade(it.color, -0.1), shade(it.color, 0.12), `stroke="${shade(it.color, -0.4)}" stroke-width=".8"`) +
+    tube(x, y, z + brim, r, r * 0.88, sh.h - brim, it.color, shade(it.color, 0.2), `stroke="${shade(it.color, -0.4)}" stroke-width=".8"`) +
+    band(x, y, z + brim + 0.02, z + brim + 0.08, r * 0.99, ribbon)
+  );
+}
+
 /** 物を描く。pose の (x, y, z) は底の真ん中 */
 export function itemSvg(room: RoomDef, it: ItemDef, pose: Pose): string {
   switch (it.shape) {
@@ -736,6 +1019,21 @@ export function itemSvg(room: RoomDef, it: ItemDef, pose: Pose): string {
       return banana(room, it, pose);
     case 'bottle':
       return bottle(room, it, pose);
+    case 'pillow':
+      return pillowItem(room, it, pose);
+    case 'bear':
+    case 'rabbit':
+      return plush(it, pose);
+    case 'dress':
+    case 'blouse':
+    case 'jacket':
+      return garment(room, it, pose);
+    case 'clock':
+      return clock(it, pose);
+    case 'bag':
+      return bag(room, it, pose);
+    case 'hat':
+      return hat(room, it, pose);
   }
 }
 

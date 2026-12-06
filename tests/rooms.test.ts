@@ -19,9 +19,9 @@ const startOf = (r: RoomDef) => {
 };
 
 describe('家の部屋', () => {
-  it('リビング・子ども部屋・書斎・キッチン・庭の5つ。どれも問題なく読み込めて、id はちがう', () => {
-    expect(ROOMS.map((r) => r.id)).toEqual(['living', 'kids', 'study', 'kitchen', 'garden']);
-    expect(ROOMS.map((r) => r.name)).toEqual(['リビング', '子ども部屋', '書斎', 'キッチン', '庭']);
+  it('リビング・子ども部屋・書斎・キッチン・寝室・庭の6つ。どれも問題なく読み込めて、id はちがう', () => {
+    expect(ROOMS.map((r) => r.id)).toEqual(['living', 'kids', 'study', 'kitchen', 'bedroom', 'garden']);
+    expect(ROOMS.map((r) => r.name)).toEqual(['リビング', '子ども部屋', '書斎', 'キッチン', '寝室', '庭']);
     for (const r of ROOMS) expect(checkRoom(r), r.id).toEqual([]);
   });
 

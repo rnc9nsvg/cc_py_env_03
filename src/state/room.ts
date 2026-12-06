@@ -1,5 +1,5 @@
 import { CONFIG } from '../config';
-import { BOOK_GAP, BURNER_H, CAT_H, footprints, innerRange, itemOf, KINDS, shapeOf, spotOf, spotsOf, stackOf, stacksOf } from '../data/room';
+import { BOOK_GAP, BURNER_H, CAT_H, footprints, innerRange, itemOf, KINDS, railRange, shapeOf, spotOf, spotsOf, stackOf, stacksOf } from '../data/room';
 import { createRng, randInt, shuffle } from '../lib/rng';
 import type { Dest, FloorPos, Kind, Loc, Pose, RoomDef, RoomState, ShapeDef, TrashDef, TrashKind } from '../types';
 
@@ -87,6 +87,12 @@ export function canPlace(room: RoomDef, s: RoomState, id: string, dest: Dest): P
     if (usedWidth(room, [...ids, id]) > b - a + 1e-9) return { ok: false, reason: 'full' };
     return { ok: true };
   }
+  if (dest.at === 'rail') {
+    const cl = room.closet;
+    if (sh.kind !== 'garment' || !cl) return { ok: false, reason: 'kind' };
+    if ((s.rail ?? []).filter((x) => x !== id).length >= cl.slots) return { ok: false, reason: 'full' };
+    return { ok: true };
+  }
   if (dest.at === 'stack') {
     const st = stackOf(room, dest.stack);
     if (!st || st.kind !== sh.kind) return { ok: false, reason: 'kind' };
@@ -112,19 +118,31 @@ export function locate(s: RoomState, id: string): Loc {
     const index = ids.indexOf(id);
     if (index >= 0) return { at: 'stack', stack, index };
   }
+  const ri = s.rail?.indexOf(id) ?? -1;
+  if (ri >= 0) return { at: 'rail', index: ri };
   const pos = s.floor[id];
   if (pos) return { at: 'floor', pos };
   return { at: 'gone' };
 }
 
-/** 床がきれい（しまう物はぜんぶしまった、ゴミはぜんぶ捨てた） */
+/** 部屋がきれい（しまう物はぜんぶしまった、ゴミはぜんぶ捨てた、布団も整えた） */
 export function isClean(s: RoomState): boolean {
   return messCount(s) === 0;
 }
 
-/** 床に出ている物とゴミの数 */
+/** 床に出ている物とゴミの数（布団が乱れていたら、それも1つ） */
 export function messCount(s: RoomState): number {
-  return Object.keys(s.floor).length;
+  return Object.keys(s.floor).length + (s.messyBed ? 1 : 0);
+}
+
+/** 布団を整える（寝室） */
+export function makeBed(s: RoomState): RoomState {
+  return s.messyBed ? { ...s, messyBed: false } : s;
+}
+
+/** 布団を乱す（猫が乗ったとき） */
+export function rumpleBed(room: RoomDef, s: RoomState): RoomState {
+  return room.bed && !s.messyBed ? { ...s, messyBed: true } : s;
 }
 
 /**
@@ -139,6 +157,8 @@ export function liftOut(room: RoomDef, s: RoomState, id: string): RoomState {
   const next: RoomState = { ...s, levels: s.levels.map((ids) => ids.filter((x) => x !== id)), spots, floor };
   // 重ねてある物を抜いたら、上の物が下に詰まる
   if (s.stacks) next.stacks = Object.fromEntries(Object.entries(s.stacks).map(([k, ids]) => [k, ids.includes(id) ? ids.filter((x) => x !== id) : ids]));
+  // ハンガーの洋服を抜いたら、残りの洋服が奥に詰まる
+  if (s.rail) next.rail = s.rail.filter((x) => x !== id);
   return id in s.floor ? settleFloor(room, next) : next;
 }
 
@@ -149,6 +169,22 @@ export function insertBook(room: RoomDef, s: RoomState, id: string, level: numbe
   if (!row) return s;
   row.splice(Math.max(0, Math.min(index, row.length)), 0, id);
   return next;
+}
+
+/** 洋服をクローゼットの棒の index 番目（奥から）にかける（同じ棒の中での並べ替えもこれ）。入るかどうかは canPlace で先に確かめる */
+export function hangGarment(room: RoomDef, s: RoomState, id: string, index: number): RoomState {
+  const next = liftOut(room, s, id);
+  const rail = [...(next.rail ?? [])];
+  rail.splice(Math.max(0, Math.min(index, rail.length)), 0, id);
+  return { ...next, rail };
+}
+
+/** 棒にかけた洋服の並び（0番目が奥）から、それぞれの洋服の真ん中の x を出す（奥から1着ぶんずつ詰める） */
+export function railSlots(room: RoomDef, ids: readonly string[]): { id: string; x: number }[] {
+  const cl = room.closet;
+  if (!cl) return [];
+  const { a, pitch } = railRange(cl);
+  return ids.map((id, i) => ({ id, x: a + pitch * (i + 0.5) }));
 }
 
 /** 決まった置き場に置く。入るかどうかは canPlace で先に確かめる（しまった服は、たたんである） */
@@ -178,9 +214,9 @@ export function fold(room: RoomDef, s: RoomState, id: string): RoomState {
   return settleFloor(room, withSpread(s, id, false));
 }
 
-/** 床に寝かせて置く物（本・クッション） */
+/** 床に寝かせて置く物（本・クッション・洋服） */
 export function liesFlat(sh: ShapeDef): boolean {
-  return sh.kind === 'book' || sh.kind === 'cushion';
+  return sh.kind === 'book' || sh.kind === 'cushion' || sh.kind === 'garment';
 }
 
 /** 置き方に合わせた、x・y・z 方向の大きさ（広げてある服は、広げたときの大きさ） */
@@ -229,7 +265,15 @@ export function storedPose(room: RoomDef, s: RoomState, id: string): Pose | null
   }
   if (l.at === 'spot') {
     const sp = spotOf(room, l.spot);
-    return sp ? { x: sp.x, y: sp.y, z: sp.z, face: sp.face, lying: false } : null;
+    // つるす置き場（フック）は、物の上の端がフックの高さ
+    return sp ? { x: sp.x, y: sp.y, z: sp.hang ? sp.z - (shapeOf(room, id)?.h ?? 0) : sp.z, face: sp.face, lying: false } : null;
+  }
+  if (l.at === 'rail') {
+    const cl = room.closet;
+    const slot = railSlots(room, s.rail ?? [])[l.index];
+    const sh = shapeOf(room, id);
+    // 洋服の上の端（ハンガーのフック）が棒の高さ
+    return cl && slot && sh ? { x: slot.x, y: cl.depth / 2, z: cl.railZ - sh.h, face: 'y', lying: false } : null;
   }
   if (l.at === 'stack') {
     const st = stackOf(room, l.stack);
@@ -552,6 +596,9 @@ export function initialState(room: RoomDef, seed: number, cfg: PileConfig = pile
     }
     s = { ...s, stacks };
   }
+  // クローゼットがある部屋（寝室）：洋服は、ぜんぶ棒にかける（物の並びの順に奥から）。布団は、はじめは乱れている
+  if (room.closet) s = { ...s, rail: ofKind('garment').map((it) => it.id) };
+  if (room.bed) s = { ...s, messyBed: true };
 
   // 床に出す物（種類ごとに決まった数）と、ゴミ
   const out: string[] = [];

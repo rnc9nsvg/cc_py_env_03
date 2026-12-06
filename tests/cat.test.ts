@@ -11,8 +11,8 @@ import { cleanRoom } from './helpers';
 const cfg = CONFIG.cat;
 
 const FURNITURE_OF_KIND = { toy: 'toyShelf', mug: 'mugShelf', cushion: 'sofa', plant: 'windowsill', cloth: 'clothShelf' } as const;
-/** リビングにある家具（庭とキッチンの家具はない） */
-type RoomFurniture = Exclude<Furniture, 'brickStand' | 'plantStand' | 'cupboard' | 'stove' | 'fruitBasket' | 'spiceRack'>;
+/** リビングにある家具（庭・キッチン・寝室の家具はない） */
+type RoomFurniture = Exclude<Furniture, 'brickStand' | 'plantStand' | 'cupboard' | 'stove' | 'fruitBasket' | 'spiceRack' | 'bed' | 'closet' | 'hooks'>;
 
 describe('何を落とすか', () => {
   it('家具を決めた数だけ（重ならないように）回って、家具ごとに1〜3個、順番に、その家具の前の床に落とす', () => {
