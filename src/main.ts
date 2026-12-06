@@ -229,7 +229,7 @@ const pointer = installPointer(svg, {
     dirty = true;
   },
   fold: foldCloth,
-  pickAt: (X, Y, tol) => pickAt(ROOM, state, X, Y, tol),
+  pickAt: (X, Y, tol, floorTol) => pickAt(ROOM, state, X, Y, tol, floorTol),
   targetAt: (id, X, Y, snap) => targetAt(ROOM, lifted(id), id, X, Y, snap),
   dragMove: (id, X, Y, lift, target) => {
     drag = { id, X, Y, lift, target };

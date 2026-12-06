@@ -8,8 +8,11 @@ export interface PointerHost {
   select(id: string | null): void;
   /** タップした物が広げてある服なら、たたむ（たためたら true。選ぶのはしない） */
   fold(id: string): boolean;
-  /** SVG の座標 X, Y でつかめる物（tol は SVG の単位。物からこれだけ外れていてもつかむ） */
-  pickAt(X: number, Y: number, tol: number): string | null;
+  /**
+   * SVG の座標 X, Y でつかめる物（tol は SVG の単位。物からこれだけ外れていてもつかむ）。
+   * floorTol（SVG の単位）の近さに手前の床の物があれば、しまってある物より床の物を先にする
+   */
+  pickAt(X: number, Y: number, tol: number, floorTol: number): string | null;
   /** id の物を SVG の座標 X, Y で離したら、どこに行くか（snap は SVG の単位） */
   targetAt(id: string, X: number, Y: number, snap: number): Target;
   /** ドラッグ中（描き直す）。X, Y は指（カーソル）の位置、lift は物を浮かせて描く高さ（どれも SVG の単位） */
@@ -123,7 +126,7 @@ export function installPointer(svg: SVGSVGElement, host: PointerHost): PointerCo
     if (press) return;
     // 絵の重なりではなく、物の位置から計算してつかむ（棚の本のように、見えている部分が細い物もつかめるように）
     const p = toSvg(svg, e.clientX, e.clientY);
-    const id = host.pickAt(p.X, p.Y, F.pickPx * p.scale);
+    const id = host.pickAt(p.X, p.Y, F.pickPx * p.scale, F.floorFirstPx * p.scale);
     press = { id, pointerId: e.pointerId, touch: e.pointerType === 'touch', sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moving: false };
   });
 
