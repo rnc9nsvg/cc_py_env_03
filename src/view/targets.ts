@@ -6,7 +6,7 @@ import type { RoomDef, RoomState, Spot } from '../types';
 
 /** SVG の座標で「どの物をつかむか」「どこに置こうとしているか」を割り出す。描画とは分けてある */
 
-export type Why = 'kind' | 'full' | 'taken';
+export type Why = 'kind' | 'full' | 'taken' | 'spread';
 
 export type Target =
   | { kind: 'level'; level: number; index: number; ok: boolean; why?: Why; below: { x: number; y: number } }

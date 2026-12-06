@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ROOM, shapeOf, spotsOf } from '../src/data/room';
 import { project, unproject, yOnPlaneX } from '../src/iso/project';
-import { addTrash, boxOf, initialState, innerRange, placeOnFloor, putInSpot, rowSlots, storedPose } from '../src/state/room';
+import { addTrash, boxOf, fold, initialState, innerRange, liftOut, placeOnFloor, putInSpot, rowSlots, storedPose } from '../src/state/room';
 import type { RoomState } from '../src/types';
 import { roomViewBox } from '../src/view/layout';
 import { popMotion, sortDrawables } from '../src/view/render';
@@ -174,6 +174,20 @@ describe('どこに置こうとしているか', () => {
     expect(at('ball1', 'toy')).toMatchObject({ kind: 'spot', ok: false, why: 'taken' });
     s = putInSpot(ROOM, s, 'shirt2', spot('cloth', 3).id);
     expect(at('socks1', 'cloth', 3)).toMatchObject({ kind: 'spot', ok: false, why: 'taken' });
+  });
+
+  it('広げてある服は、服の棚の上で離しても入らない（たたんでから）。つかむときは広げた大きさで', () => {
+    let s: RoomState = { levels: [[], [], []], spots: {}, floor: {}, trash: {} };
+    s = placeOnFloor(ROOM, s, 'shirt1', 5, 5, false, true);
+    const [X, Y] = centerOf(spotQuad(spot('cloth', 1)));
+    expect(targetAt(ROOM, liftOut(ROOM, s, 'shirt1'), 'shirt1', X, Y, 10)).toMatchObject({ kind: 'spot', spot: spot('cloth', 1).id, ok: false, why: 'spread' });
+    // 広げた服の端（たたんだ大きさより外）を触っても、その服をつかめる
+    const sp = ROOM.shapes.shirt.spread!;
+    const [EX, EY] = project(5 + sp.w / 2 - 0.1, 5, sp.h);
+    expect(pickAt(ROOM, s, EX, EY, 1)).toBe('shirt1');
+    s = fold(ROOM, s, 'shirt1');
+    expect(pickAt(ROOM, s, EX, EY, 1)).toBeNull();
+    expect(targetAt(ROOM, liftOut(ROOM, s, 'shirt1'), 'shirt1', X, Y, 10)).toMatchObject({ kind: 'spot', spot: spot('cloth', 1).id, ok: true });
   });
 
   it('どの置き場も、画面に見えている置き場の真ん中（点線の真ん中）で離すと、その置き場に入る', () => {

@@ -267,44 +267,119 @@ function flat(outline: (z: number) => V3[], z1: number, color: string): string {
   return poly(outline(z1 - 0.045), shade(color, -0.3)) + poly(outline(z1), color);
 }
 
-/** Tシャツ：平らに置いた T の字の形と、えり、胸のワンポイント、すその線 */
-function shirt(room: RoomDef, it: ItemDef, pose: Pose): string {
-  const { x0, y0, z0, dz } = corner(room, it, pose);
+/** 水平な面（高さ z）の上の点。u は物の横幅の向き、v は奥行きの向き（onTop と同じ向き） */
+function topPlane(x0: number, y0: number, z: number, face: 'x' | 'y') {
+  return face === 'y' ? plane([x0, y0, z], [1, 0, 0], [0, 1, 0]) : plane([x0, y0, z], [0, 1, 0], [1, 0, 0]);
+}
+
+/**
+ * たたんだ服の、角の丸い箱。側面には、たたんで重なった布の線を引く。
+ * 上の面に描くもののために、上の面の点（P）・横幅（W）・奥行き（D）・上の面の高さ（z1）を返す
+ */
+function foldedBody(room: RoomDef, it: ItemDef, pose: Pose, round: number, layers: number[]) {
+  const { x0, y0, z0, dx, dy, dz } = corner(room, it, pose);
   const sh = room.shapes[it.shape];
   const [W, D] = [sh.w, sh.d];
-  const neck = Array.from({ length: 7 }, (_, i): [number, number] => {
-    const t = (Math.PI * i) / 6;
-    return [W * (0.5 + 0.15 * Math.cos(t)), D * 0.16 * Math.sin(t)];
+  const z1 = z0 + dz;
+  const r = Math.min(W, D) * round;
+  const top = roundRect(topPlane(x0, y0, z1, pose.face), W, D, r);
+  const bottom = roundRect(topPlane(x0, y0, z0, pose.face), W, D, r);
+  const [x1, y1] = [x0 + dx, y0 + dy];
+  const k = r * 0.6;
+  const folds = layers.map((t): V3[] => {
+    const z = z0 + dz * t;
+    return [
+      [x0 + k, y1, z],
+      [x1 - k * 0.3, y1, z],
+      [x1, y1 - k * 0.3, z],
+      [x1, y0 + k, z],
+    ];
+  });
+  const svg = slab(top, bottom, shade(it.color, -0.28), it.color) + lines(folds, shade(it.color, -0.45), 1);
+  return { svg, P: topPlane(x0, y0, z1, pose.face), W, D, z1 };
+}
+
+/** Tシャツ（広げてある）：平らに置いた T の字の形と、えり、胸のワンポイント、すそと袖の線、しわ */
+function shirtSpread(room: RoomDef, it: ItemDef, pose: Pose): string {
+  const { x0, y0, z0, dz } = corner(room, it, pose);
+  const sp = room.shapes[it.shape].spread;
+  const [W, D] = sp ? [sp.w, sp.d] : [room.shapes[it.shape].w, room.shapes[it.shape].d];
+  const neck = Array.from({ length: 9 }, (_, i): [number, number] => {
+    const t = (Math.PI * i) / 8;
+    return [W * (0.5 + 0.11 * Math.cos(t)), D * 0.12 * Math.sin(t)];
   });
   const T: [number, number][] = [
-    [W * 0.2, 0],
+    [W * 0.3, 0],
     ...neck.reverse(),
-    [W * 0.8, 0],
-    [W, D * 0.2],
-    [W * 0.86, D * 0.42],
-    [W * 0.76, D * 0.33],
-    [W * 0.76, D],
-    [W * 0.24, D],
-    [W * 0.24, D * 0.33],
-    [W * 0.14, D * 0.42],
-    [0, D * 0.2],
+    [W * 0.7, 0],
+    [W * 0.93, D * 0.1],
+    [W, D * 0.32],
+    [W * 0.84, D * 0.4],
+    [W * 0.76, D * 0.3],
+    [W * 0.77, D],
+    [W * 0.23, D],
+    [W * 0.24, D * 0.3],
+    [W * 0.16, D * 0.4],
+    [0, D * 0.32],
+    [W * 0.07, D * 0.1],
   ];
   const outline = (z: number) => T.map(([u, v]) => onTop(x0, y0, z, pose.face)(u, v));
   const P = onTop(x0, y0, z0 + dz, pose.face);
   const rib = neck.map(([u, v]) => P(u, v));
+  const dark = shade(it.color, -0.22);
   return (
     flat(outline, z0 + dz, it.color) +
-    lines([rib], shade(it.color, -0.35), 1.6) +
-    lines([[P(W * 0.23, D * 0.9), P(W * 0.77, D * 0.9)]], shade(it.color, -0.2), 0.8) +
-    poly(circleOn((a, b) => P(a, b), W / 2, D * 0.52, 0.06, 10), 'rgba(255,255,255,.8)', NO_LINE)
+    lines([rib], shade(it.color, -0.35), 2) +
+    // すその線・袖口の線
+    lines(
+      [
+        [P(W * 0.235, D * 0.93), P(W * 0.765, D * 0.93)],
+        [P(W * 0.955, D * 0.24), P(W * 0.86, D * 0.35)],
+        [P(W * 0.045, D * 0.24), P(W * 0.14, D * 0.35)],
+      ],
+      dark,
+      1,
+    ) +
+    // しわ（広げっぱなしの感じ）
+    lines(
+      [
+        [P(W * 0.3, D * 0.55), P(W * 0.42, D * 0.62), P(W * 0.5, D * 0.6)],
+        [P(W * 0.56, D * 0.74), P(W * 0.66, D * 0.8)],
+      ],
+      dark,
+      0.9,
+    ) +
+    poly(circleOn((a, b) => P(a, b), W / 2, D * 0.36, W * 0.06, 12), 'rgba(255,255,255,.8)', NO_LINE)
   );
 }
 
-/** くつした：平らに置いた L の字の形と、はき口の白いリブ、かかととつま先の色ちがい */
-function socks(room: RoomDef, it: ItemDef, pose: Pose): string {
-  const { x0, y0, z0, dz } = corner(room, it, pose);
-  const sh = room.shapes[it.shape];
-  const [W, D] = [sh.w, sh.d];
+/** Tシャツ（たたんである）：四角く重なった布と、上の面のえり・袖をたたんだ線・胸のワンポイント */
+function shirtFolded(room: RoomDef, it: ItemDef, pose: Pose): string {
+  const b = foldedBody(room, it, pose, 0.12, [0.36, 0.68]);
+  const { P, W, D } = b;
+  const neck = Array.from({ length: 9 }, (_, i): V3 => {
+    const t = (Math.PI * i) / 8;
+    return P(W * (0.5 + 0.2 * Math.cos(t)), D * 0.2 * Math.sin(t) + 0.01);
+  });
+  const dark = shade(it.color, -0.3);
+  return (
+    b.svg +
+    lines([neck], shade(it.color, -0.38), 2) +
+    lines(
+      [
+        [P(W * 0.2, D * 0.12), P(W * 0.2, D * 0.94)],
+        [P(W * 0.8, D * 0.12), P(W * 0.8, D * 0.94)],
+      ],
+      dark,
+      1,
+    ) +
+    poly(circleOn((a, c) => P(a, c), W / 2, D * 0.52, W * 0.07, 12), 'rgba(255,255,255,.8)', NO_LINE)
+  );
+}
+
+/** くつした1本：L の字の形と、はき口の白いリブ、かかととつま先の色ちがい。u0・v0 から W×D の中に描く */
+function sock(it: ItemDef, P0: (u: number, v: number, z: number) => V3, u0: number, v0: number, W: number, D: number, z1: number): string {
+  const at = (z: number) => (u: number, v: number) => P0(u0 + u, v0 + v, z);
   const L: [number, number][] = [
     [0.02 * W, 0],
     [0.46 * W, 0],
@@ -318,12 +393,12 @@ function socks(room: RoomDef, it: ItemDef, pose: Pose): string {
     [0.03 * W, 0.9 * D],
     [0, 0.7 * D],
   ];
-  const outline = (z: number) => L.map(([u, v]) => onTop(x0, y0, z, pose.face)(u, v));
-  const P = onTop(x0, y0, z0 + dz, pose.face);
+  const outline = (z: number) => L.map(([u, v]) => at(z)(u, v));
+  const P = at(z1);
   const dark = shade(it.color, -0.25);
   return (
-    flat(outline, z0 + dz, it.color) +
-    poly([P(0.02 * W, 0), P(0.46 * W, 0), P(0.46 * W, 0.26 * D), P(0.02 * W, 0.26 * D)], 'rgba(255,255,255,.85)', NO_LINE) +
+    flat(outline, z1, it.color) +
+    poly([P(0.02 * W, 0), P(0.46 * W, 0), P(0.46 * W, 0.22 * D), P(0.02 * W, 0.22 * D)], 'rgba(255,255,255,.85)', NO_LINE) +
     polys(
       [
         [P(0.84 * W, 0.42 * D), P(0.96 * W, 0.5 * D), P(W, 0.7 * D), P(0.96 * W, 0.92 * D), P(0.82 * W, D), P(0.76 * W, D), P(0.76 * W, 0.42 * D)],
@@ -333,6 +408,27 @@ function socks(room: RoomDef, it: ItemDef, pose: Pose): string {
       NO_LINE,
     )
   );
+}
+
+/** くつした（広げてある）：1足（2本）を、少しずらして並べて置く */
+function socksSpread(room: RoomDef, it: ItemDef, pose: Pose): string {
+  const { x0, y0, z0, dz } = corner(room, it, pose);
+  const sp = room.shapes[it.shape].spread;
+  const [W, D] = sp ? [sp.w, sp.d] : [room.shapes[it.shape].w, room.shapes[it.shape].d];
+  const P0 = (u: number, v: number, z: number) => onTop(x0, y0, z, pose.face)(u, v);
+  const z1 = z0 + dz;
+  // 奥の1本 → 手前の1本の順に描く
+  return sock(it, P0, 0, 0, W * 0.5, D * 0.88, z1) + sock(it, P0, W * 0.48, D * 0.12, W * 0.5, D * 0.88, z1);
+}
+
+/** くつした（たたんである）：2本を重ねて丸めた、ころんとした形と、はき口の白いリブ、つま先の色ちがい */
+function socksFolded(room: RoomDef, it: ItemDef, pose: Pose): string {
+  const b = foldedBody(room, it, pose, 0.48, [0.5]);
+  const { P, W, D } = b;
+  // はき口のリブは、まっすぐな所（丸い両はしの内側）に。つま先は、丸いはしの真ん中
+  const r = Math.min(W, D) * 0.48;
+  const cuff = [P(W - r - 0.07, D * 0.1), P(W - r, D * 0.1), P(W - r, D * 0.9), P(W - r - 0.07, D * 0.9)];
+  return b.svg + poly(cuff, 'rgba(255,255,255,.85)', NO_LINE) + poly(circleOn(P, r, D / 2, r * 0.7, 12), shade(it.color, -0.25), NO_LINE);
 }
 
 /** 物を描く。pose の (x, y, z) は底の真ん中 */
@@ -353,9 +449,9 @@ export function itemSvg(room: RoomDef, it: ItemDef, pose: Pose): string {
     case 'plant':
       return plant(room, it, pose);
     case 'shirt':
-      return shirt(room, it, pose);
+      return pose.spread ? shirtSpread(room, it, pose) : shirtFolded(room, it, pose);
     case 'socks':
-      return socks(room, it, pose);
+      return pose.spread ? socksSpread(room, it, pose) : socksFolded(room, it, pose);
   }
 }
 

@@ -1,9 +1,9 @@
 import { CONFIG } from '../config';
-import { CAT_H, itemOf, sillRange, spotOf, spotsOf, toyCell } from '../data/room';
+import { CAT_H, itemOf, shelfCell, sillRange, spotOf, spotsOf } from '../data/room';
 import { project } from '../iso/project';
 import type { P3 } from '../state/cat';
-import { BOOK_INSET, boxAt, CAT_BODY, extentOf, floorPose, innerRange, insertBook, rowSlots, trashExtent, type Box } from '../state/room';
-import type { Pose, RoomDef, RoomState, Spot, TrashDef } from '../types';
+import { BOOK_INSET, boxAt, CAT_BODY, extentOf, floorPose, innerRange, insertBook, isSpread, rowSlots, trashExtent, type Box } from '../state/room';
+import type { Pose, RoomDef, RoomState, Spot, ToyShelfDef, TrashDef } from '../types';
 import { FLOOR_THICK } from './layout';
 import { box, flatCircle, floorShadow, poly, rectX, rectY, shade, xy } from './iso-svg';
 import { ghostItem, itemSvg, trashSvg } from './items';
@@ -57,7 +57,8 @@ const C = {
   toyBack: '#b9634f',
   sofa: '#7d8fb3',
   sofaBack: '#6a7ba0',
-  wicker: '#c9a46a',
+  cloth: '#ece3d3',
+  clothBack: '#d3c4ab',
   bin: '#8a939d',
   cat: '#f0a95c',
   catDark: '#e39b4c',
@@ -114,21 +115,22 @@ function staticRoom(room: RoomDef): string {
   return s;
 }
 
+/** ポンと弾んでふくらんでいるときの transform（底の真ん中を中心に）。ふくらんでいなければ空 */
+function popTransform(pose: Pose, scale: number): string {
+  if (scale === 1) return '';
+  const [X, Y] = xy(pose.x, pose.y, pose.z);
+  return ` transform="translate(${X} ${Y}) scale(${scale.toFixed(3)}) translate(${-X} ${-Y})"`;
+}
+
 /** しまってある物 1 つ */
 function storedItem(room: RoomDef, ui: SceneUi, id: string, pose: Pose, at: 'shelf' | 'spot'): string {
   const it = itemOf(room, id);
   if (!it) return '';
   const a = ui.anims.get(id);
   const pop = popMotion(a, ui.now);
-  const z = pose.z + settleLift(a, ui.now) + pop.lift;
+  const p = { ...pose, z: pose.z + settleLift(a, ui.now) + pop.lift };
   const cls = `item${ui.selected === id ? ' sel' : ''}`;
-  let tf = '';
-  if (pop.scale !== 1) {
-    const [X, Y] = xy(pose.x, pose.y, z);
-    const k = pop.scale.toFixed(3);
-    tf = ` transform="translate(${X} ${Y}) scale(${k}) translate(${-X} ${-Y})"`;
-  }
-  return `<g class="${cls}" data-id="${id}" data-at="${at}"${tf}>${itemSvg(room, it, { ...pose, z })}</g>`;
+  return `<g class="${cls}" data-id="${id}" data-at="${at}"${popTransform(p, pop.scale)}>${itemSvg(room, it, p)}</g>`;
 }
 
 /** 本棚と、その中の本 */
@@ -218,23 +220,25 @@ function spotContent(room: RoomDef, s: RoomState, ui: SceneUi, sp: Spot): string
   return freeMark(room, sp, hot) + (hot && dragged ? ghostItem(room, dragged, pose) : '');
 }
 
-/** おもちゃ棚。奥の板 → 列ごとに（左の板、下から段の板と中身、上の板）→ 右の板 */
-function toyShelf(room: RoomDef, s: RoomState, ui: SceneUi): string {
-  const t = room.toyShelf;
-  const cell = toyCell(room);
-  let out = box(t.x0, 0, 0, t.x1 - t.x0, t.back, t.height, C.toyBack);
+/**
+ * マスに区切った棚（おもちゃ棚・服の棚）。奥の板 → 列ごとに（左の板、下から段の板と中身、上の板）→ 右の板。
+ * マスの置き場の id は prefix ＋ 番号（下の段の左から）
+ */
+function cubby(room: RoomDef, s: RoomState, ui: SceneUi, t: ToyShelfDef, prefix: string, color: string, back: string): string {
+  const cell = shelfCell(t);
+  let out = box(t.x0, 0, 0, t.x1 - t.x0, t.back, t.height, back);
   for (let c = 0; c < t.cols; c++) {
     const px = t.x0 + c * (cell.w + t.side);
-    out += box(px, 0, 0, t.side, t.depth, t.height, C.toy);
+    out += box(px, 0, 0, t.side, t.depth, t.height, color);
     const cx = px + t.side;
     for (let r = 0; r < t.rows; r++) {
-      out += box(cx, 0, r * (cell.h + t.board), cell.w, t.depth, t.board, C.toy);
-      const sp = spotOf(room, `toy${r * t.cols + c + 1}`);
+      out += box(cx, 0, r * (cell.h + t.board), cell.w, t.depth, t.board, color);
+      const sp = spotOf(room, `${prefix}${r * t.cols + c + 1}`);
       if (sp) out += spotContent(room, s, ui, sp);
     }
-    out += box(cx, 0, t.height - t.board, cell.w, t.depth, t.board, C.toy);
+    out += box(cx, 0, t.height - t.board, cell.w, t.depth, t.board, color);
   }
-  out += box(t.x1 - t.side, 0, 0, t.side, t.depth, t.height, C.toy);
+  out += box(t.x1 - t.side, 0, 0, t.side, t.depth, t.height, color);
   return out;
 }
 
@@ -281,32 +285,6 @@ function windowsill(room: RoomDef, s: RoomState, ui: SceneUi): string {
     .filter((x) => x.kind === 'plant')
     .sort((a, b) => a.x - b.x))
     out += spotContent(room, s, ui, sp);
-  return out;
-}
-
-/**
- * 洗濯かご。底 → 奥と左の壁 → 中の服（左から）→ 右と前の網（縁と細い棒）。
- * 前と右を網にして、中の服が見えるようにする
- */
-function basket(room: RoomDef, s: RoomState, ui: SceneUi): string {
-  const { x0, x1, depth: d, height: h, wall: t } = room.basket;
-  const bar = 0.045;
-  let out = box(x0, 0, 0, x1 - x0, d, t, C.wicker);
-  out += box(x0, 0, 0, x1 - x0, t, h, C.wicker);
-  out += box(x0, 0, 0, t, d, h, C.wicker);
-  for (const sp of spotsOf(room)
-    .filter((x) => x.kind === 'cloth')
-    .sort((a, b) => a.x - b.x))
-    out += spotContent(room, s, ui, sp);
-  // 右の網（奥から手前へ）
-  for (let y = t + 0.2; y < d - t - 0.05; y += 0.24) out += box(x1 - t, y, t, t, bar, h - t, C.wicker);
-  out += box(x1 - t, 0, h * 0.5 - 0.02, t, d, 0.04, C.wicker);
-  out += box(x1 - t, 0, h - 0.05, t, d, 0.05, C.wicker);
-  // 前の網（左から右へ）
-  for (let x = x0 + 0.2; x < x1 - t - 0.05; x += 0.26) out += box(x, d - t, t, bar, t, h - t, C.wicker);
-  out += box(x1 - t, d - t, 0, t, t, h, C.wicker);
-  out += box(x0, d - t, h * 0.5 - 0.02, x1 - x0, t, 0.04, C.wicker);
-  out += box(x0, d - t, h - 0.05, x1 - x0, t, 0.05, C.wicker);
   return out;
 }
 
@@ -482,13 +460,15 @@ function floorItems(room: RoomDef, s: RoomState, ui: SceneUi): Drawable[] {
     const cls = `item${ui.selected === id ? ' sel' : ''}`;
     const anim = ui.anims.get(id);
     const falling = anim?.kind === 'fall' && ui.now < anim.start + anim.dur ? anim : null;
-    const lift = settleLift(anim, ui.now) + (ui.selected === id ? 0.15 : 0);
+    // たたんだ直後は、ポンと弾む
+    const pop = popMotion(anim, ui.now);
+    const lift = settleLift(anim, ui.now) + pop.lift + (ui.selected === id ? 0.15 : 0);
     // 落ちている途中：落ちる前の向きのまま、床（か山の上）へ（落ちきったら床の向き）
-    let pose: Pose = { ...floorPose(room, id, p), z: p.z + lift };
+    let pose: Pose = { ...floorPose(room, s, id, p), z: p.z + lift };
     if (falling) {
       const u = Math.max(0, (ui.now - falling.start) / falling.dur);
       const f = falling.from;
-      pose = { x: f.x + (p.x - f.x) * u, y: f.y + (p.y - f.y) * u, z: p.z + (f.z - p.z) * (1 - u * u), face: f.face, lying: f.lying };
+      pose = { x: f.x + (p.x - f.x) * u, y: f.y + (p.y - f.y) * u, z: p.z + (f.z - p.z) * (1 - u * u), face: f.face, lying: f.lying, ...(f.spread ? { spread: true } : {}) };
     }
     // 影は床にじかに置いた物だけ（山の上の物の影は、下の物にかからないように描かない）
     const ground = p.z < 0.02;
@@ -506,7 +486,11 @@ function floorItems(room: RoomDef, s: RoomState, ui: SceneUi): Drawable[] {
     if (!it) continue;
     const ext = extentOf(room.shapes[it.shape], pose);
     const shadow = ground ? floorShadow(pose.x, pose.y, Math.max(ext[0], ext[1]) * 0.42) : '';
-    out.push({ box: boxAt(pose.x, pose.y, pose.z, ext), layer: 1, svg: shadow + `<g class="${cls}" data-id="${id}" data-at="floor">${itemSvg(room, it, pose)}</g>` });
+    out.push({
+      box: boxAt(pose.x, pose.y, pose.z, ext),
+      layer: 1,
+      svg: shadow + `<g class="${cls}" data-id="${id}" data-at="floor"${popTransform(pose, pop.scale)}>${itemSvg(room, it, pose)}</g>`,
+    });
   }
   return out;
 }
@@ -519,15 +503,15 @@ function scene(room: RoomDef, s: RoomState, ui: SceneUi): Drawable[] {
   const ws = room.windowsill;
   const sill = sillRange(room);
   const plantTop = Math.max(sill.z, ...spotsOf(room).filter((sp) => sp.kind === 'plant').map((sp) => sp.z1));
-  const k = room.basket;
+  const k = room.clothShelf;
   const bin = room.bin;
   const binHot = ui.drag?.target.kind === 'bin' && ui.drag.target.ok;
   const c = ui.cat;
   const ds: Drawable[] = [
     { box: { x0: sill.x0, y0: 0, z0: sill.z - ws.board, x1: sill.x1, y1: ws.depth, z1: plantTop }, layer: 0, svg: windowsill(room, s, ui) },
-    { box: { x0: k.x0, y0: 0, z0: 0, x1: k.x1, y1: k.depth, z1: k.height }, layer: 0, svg: basket(room, s, ui) },
+    { box: { x0: k.x0, y0: 0, z0: 0, x1: k.x1, y1: k.depth, z1: k.height }, layer: 0, svg: cubby(room, s, ui, k, 'cloth', C.cloth, C.clothBack) },
     { box: { x0: 0, y0: b.y0, z0: 0, x1: b.depth, y1: b.y1, z1: b.height }, layer: 0, svg: bookshelf(room, s, ui) },
-    { box: { x0: t.x0, y0: 0, z0: 0, x1: t.x1, y1: t.depth, z1: t.height }, layer: 0, svg: toyShelf(room, s, ui) },
+    { box: { x0: t.x0, y0: 0, z0: 0, x1: t.x1, y1: t.depth, z1: t.height }, layer: 0, svg: cubby(room, s, ui, t, 'toy', C.toy, C.toyBack) },
     { box: { x0: m.x0, y0: 0, z0: m.z - 0.15, x1: m.x1, y1: m.depth, z1: m.z + m.board * 2 + m.gap + 0.15 }, layer: 0, svg: mugShelf(room, s, ui) },
     { box: { x0: 0, y0: f.y0, z0: 0, x1: f.depth, y1: f.y1, z1: f.backH }, layer: 0, svg: sofa(room, s, ui) },
     { box: { x0: bin.x - bin.r, y0: bin.y - bin.r, z0: 0, x1: bin.x + bin.r, y1: bin.y + bin.r, z1: bin.h }, layer: 0, svg: binSvg(room, binHot, binWobble(ui.binBump, ui.now)) },
@@ -574,7 +558,8 @@ function dragSvg(room: RoomDef, s: RoomState, ui: SceneUi): string {
   if (t) inner = trashSvg(t, 0, 0, 0, false);
   else {
     const it = itemOf(room, d.id);
-    if (it) inner = itemSvg(room, it, { x: 0, y: 0, z: 0, face: it.shape === 'book' || it.shape === 'cushion' ? 'x' : 'y', lying: false });
+    const spread = isSpread(s, d.id) ? { spread: true } : {};
+    if (it) inner = itemSvg(room, it, { x: 0, y: 0, z: 0, face: it.shape === 'book' || it.shape === 'cushion' ? 'x' : 'y', lying: false, ...spread });
   }
   return `<g class="dragging" transform="translate(${d.X.toFixed(1)} ${(d.Y - lift).toFixed(1)})">${inner}</g>`;
 }
@@ -594,7 +579,7 @@ function sparkles(room: RoomDef, ui: SceneUi): string {
     [(m.x0 + m.x1) / 2, m.depth, m.z + m.gap],
     [f.depth, (f.y0 + f.y1) / 2, f.backH],
     [(room.window.x0 + room.window.x1) / 2, room.windowsill.depth, room.window.z0 + 0.5],
-    [(room.basket.x0 + room.basket.x1) / 2, room.basket.depth, room.basket.height + 0.2],
+    [(room.clothShelf.x0 + room.clothShelf.x1) / 2, room.clothShelf.depth, room.clothShelf.height * 0.7],
   ];
   const k = Math.sin(Math.PI * u);
   return spots
