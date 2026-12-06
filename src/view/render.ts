@@ -731,8 +731,10 @@ function labels(room: RoomDef, ui: SceneUi): string {
   let out = '';
   const t = room.outdoor?.tree;
   if (ui.wind && t && ui.now >= ui.wind.start && ui.now < ui.wind.start + 1100) {
-    const [tx, ty] = xy(t.x + t.crown * 0.6, t.y + t.crown * 0.6, t.trunkH + t.crown * 0.9);
-    out += `<text x="${tx}" y="${ty}" class="chui" text-anchor="middle">ひゅう</text>`;
+    // 木の枝葉の右（家の外壁の上）に出す。枝葉の上だと、色が近くて読みにくいので
+    const [cx, cy] = xy(t.x, t.y, t.trunkH);
+    const R = t.crown * CONFIG.view.unitPx;
+    out += `<text x="${(cx + R * 1.3).toFixed(1)}" y="${(cy - R * 0.55).toFixed(1)}" class="chui" text-anchor="start">ひゅう</text>`;
   }
   if (ui.cat.paw) {
     const [tx, ty] = xy(ui.cat.x, ui.cat.y, ui.cat.z + CAT_H + 0.6);
