@@ -26,7 +26,7 @@ describe('data/room.json', () => {
     expect(count(ROOM, 'cushion')).toBe(3);
   });
 
-  it('M3 で足した物：窓辺3か所・植木鉢3個、洗濯かご4か所・服4個（Tシャツ2枚・くつした2足）', () => {
+  it('M3 で足した物：窓辺3か所・植木鉢3個、服の棚4マス・服4個（Tシャツ2枚・くつした2足）', () => {
     const spots = spotsOf(ROOM);
     expect(spots.filter((s) => s.kind === 'plant')).toHaveLength(3);
     expect(count(ROOM, 'plant')).toBe(3);
@@ -34,6 +34,17 @@ describe('data/room.json', () => {
     expect(count(ROOM, 'cloth')).toBe(4);
     expect(ROOM.items.filter((it) => it.shape === 'shirt')).toHaveLength(2);
     expect(ROOM.items.filter((it) => it.shape === 'socks')).toHaveLength(2);
+  });
+
+  it('洗濯かごはなくして、服の棚（2段×2マス）にした。服には広げたときの大きさがあって、たたんだときより大きい', () => {
+    expect('basket' in ROOM).toBe(false);
+    expect(spotsOf(ROOM).filter((s) => s.kind === 'cloth').map((s) => s.id)).toEqual(['cloth1', 'cloth2', 'cloth3', 'cloth4']);
+    for (const id of ['shirt', 'socks'] as const) {
+      const sh = ROOM.shapes[id];
+      expect(sh.spread).toBeDefined();
+      expect(sh.spread!.w * sh.spread!.d).toBeGreaterThan(sh.w * sh.d * 1.5);
+      expect(sh.spread!.h).toBeLessThan(sh.h);
+    }
   });
 
   it('最初に床に出すのは70個：本24・おもちゃ6・マグ3・クッション2・植木鉢1・服4・ゴミ30', () => {
@@ -96,23 +107,23 @@ describe('data/room.json', () => {
     expect(errors.some((e) => e.includes('右の壁'))).toBe(true);
   });
 
-  it('窓辺がおもちゃ棚にかかる・洗濯かごがおもちゃ棚やゴミ箱と重なる・かごに乗った猫がマグの棚にぶつかるときは知らせる', () => {
+  it('窓辺がおもちゃ棚にかかる・服の棚がおもちゃ棚やゴミ箱と重なる・服の棚に乗った猫がマグの棚にぶつかるときは知らせる', () => {
     let r = clone();
     r.windowsill = { ...r.windowsill, over: 0.5 };
     expect(checkRoom(r).some((e) => e.includes('右の壁'))).toBe(true);
     r = clone();
-    r.basket = { ...r.basket, x0: 4.0 };
-    expect(checkRoom(r).some((e) => e.includes('おもちゃ棚と洗濯かごが重なっている'))).toBe(true);
+    r.clothShelf = { ...r.clothShelf, x0: 4.0 };
+    expect(checkRoom(r).some((e) => e.includes('おもちゃ棚と服の棚が重なっている'))).toBe(true);
     r = clone();
-    r.basket = { ...r.basket, depth: 8.2 };
-    expect(checkRoom(r).some((e) => e.includes('洗濯かごとゴミ箱が重なっている'))).toBe(true);
-    // かごに乗った猫の頭が、マグの棚の背板の下の端（z − 0.15）をこえるかどうか（猫の高さは CONFIG.cat.size で変わる）
+    r.clothShelf = { ...r.clothShelf, depth: 8.2 };
+    expect(checkRoom(r).some((e) => e.includes('服の棚とゴミ箱が重なっている'))).toBe(true);
+    // 服の棚に乗った猫の頭が、マグの棚の背板の下の端（z − 0.15）をこえるかどうか（猫の高さは CONFIG.cat.size で変わる）
     const limit = ROOM.mugShelf.z - 0.15 - CAT_H;
     r = clone();
-    r.basket = { ...r.basket, height: limit + 0.05 };
+    r.clothShelf = { ...r.clothShelf, height: limit + 0.05 };
     expect(checkRoom(r).some((e) => e.includes('マグの棚にぶつかる'))).toBe(true);
     r = clone();
-    r.basket = { ...r.basket, height: limit - 0.05 };
+    r.clothShelf = { ...r.clothShelf, height: limit - 0.05 };
     expect(checkRoom(r).some((e) => e.includes('マグの棚にぶつかる'))).toBe(false);
   });
 
@@ -120,12 +131,24 @@ describe('data/room.json', () => {
     const r = clone();
     r.items.push({ id: 'plantx', shape: 'plant', color: '#336699' });
     for (let i = 0; i < 2; i++) r.items.push({ id: `clothx${i}`, shape: 'socks', color: '#336699' });
-    r.shapes.shirt = { ...r.shapes.shirt, w: 0.9 };
+    r.shapes.shirt = { ...r.shapes.shirt, w: 1.2 };
     r.shapes.plant = { ...r.shapes.plant, d: 0.9 };
     const errors = checkRoom(r);
     expect(errors.some((e) => e.includes('植木鉢が窓辺に入りきらない'))).toBe(true);
-    expect(errors.some((e) => e.includes('服が洗濯かごに入りきらない'))).toBe(true);
-    expect(errors.some((e) => e.includes('服（shirt）が洗濯かごに入らない'))).toBe(true);
+    expect(errors.some((e) => e.includes('服が服の棚に入りきらない'))).toBe(true);
+    expect(errors.some((e) => e.includes('服（shirt）が服の棚のマスに入らない'))).toBe(true);
     expect(errors.some((e) => e.includes('植木鉢（plant）が窓辺に入らない'))).toBe(true);
+  });
+});
+
+describe('服の広げたときの大きさ', () => {
+  const clone = () => JSON.parse(JSON.stringify(ROOM)) as RoomDef;
+  it('服に広げたときの大きさがないときや、0以下のときは知らせる', () => {
+    let r = clone();
+    delete r.shapes.socks.spread;
+    expect(checkRoom(r).some((e) => e.includes('服（socks）に広げたときの大きさ（spread）がない'))).toBe(true);
+    r = clone();
+    r.shapes.shirt.spread = { w: 0, d: 1, h: 0.05 };
+    expect(checkRoom(r).some((e) => e.includes('形 shirt の広げたときの大きさが0以下'))).toBe(true);
   });
 });

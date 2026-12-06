@@ -1,6 +1,6 @@
 import raw from '../../data/room.json';
 import { CONFIG } from '../config';
-import type { ItemDef, Kind, RoomDef, ShapeDef, ShapeId, Spot } from '../types';
+import type { ItemDef, Kind, RoomDef, ShapeDef, ShapeId, Spot, ToyShelfDef } from '../types';
 
 /** 段の中で、本と本のあいだにあける、ごく小さいすき間（描いたときに背が見分けられるように） */
 export const BOOK_GAP = 0.015;
@@ -44,10 +44,27 @@ export function levelCapacity(room: RoomDef): number {
 /** おもちゃを置く位置（おもちゃ棚の前の端から、おもちゃの真ん中まで） */
 const TOY_FRONT = 0.34;
 
+/** マスに区切った棚（おもちゃ棚・服の棚）のマスの大きさ */
+export function shelfCell(t: ToyShelfDef): { w: number; h: number } {
+  return { w: (t.x1 - t.x0 - t.side * (t.cols + 1)) / t.cols, h: (t.height - t.board * (t.rows + 1)) / t.rows };
+}
+
 /** おもちゃ棚のマスの大きさ */
 export function toyCell(room: RoomDef): { w: number; h: number } {
-  const t = room.toyShelf;
-  return { w: (t.x1 - t.x0 - t.side * (t.cols + 1)) / t.cols, h: (t.height - t.board * (t.rows + 1)) / t.rows };
+  return shelfCell(room.toyShelf);
+}
+
+/** 服の棚のマスの大きさ */
+export function clothCell(room: RoomDef): { w: number; h: number } {
+  return shelfCell(room.clothShelf);
+}
+
+/** たたんだ服を置く位置（服の棚の前の端から、服の真ん中まで） */
+const CLOTH_FRONT = 0.34;
+
+/** 服の棚のマスの中で、服を置く奥行きの位置（横の板に隠れにくいように、マスの前のほうに置く） */
+export function clothSpotY(room: RoomDef): number {
+  return room.clothShelf.depth - CLOTH_FRONT;
 }
 
 /** 窓辺の板の x の範囲と、上の面の高さ */
@@ -57,14 +74,8 @@ export function sillRange(room: RoomDef): { x0: number; x1: number; z: number } 
   return { x0: wn.x0 - o, x1: wn.x1 + o, z: wn.z0 };
 }
 
-/** 洗濯かごの中の、服を置くマスの幅 */
-export function basketCell(room: RoomDef): number {
-  const k = room.basket;
-  return (k.x1 - k.x0 - k.wall * 2) / k.spots;
-}
-
 const spotCache = new WeakMap<RoomDef, Spot[]>();
-/** 決まった置き場をすべて出す（おもちゃ棚のマス → マグの棚 → ソファの席 → 窓辺 → 洗濯かごの順） */
+/** 決まった置き場をすべて出す（おもちゃ棚のマス → マグの棚 → ソファの席 → 窓辺 → 服の棚のマスの順） */
 export function spotsOf(room: RoomDef): Spot[] {
   const cached = spotCache.get(room);
   if (cached) return cached;
@@ -132,24 +143,15 @@ export function spotsOf(room: RoomDef): Spot[] {
     spots.push({ id: `sill${i + 1}`, kind: 'plant', face: 'y', x: u0 + pw / 2, y: ws.depth / 2, z: sill.z, plane: ws.depth / 2, u0, u1: u0 + pw, z0: sill.z, z1: sill.z + plantH });
   }
 
-  const k = room.basket;
-  const cw = basketCell(room);
-  for (let i = 0; i < k.spots; i++) {
-    const u0 = k.x0 + k.wall + i * cw;
-    spots.push({
-      id: `basket${i + 1}`,
-      kind: 'cloth',
-      face: 'y',
-      x: u0 + cw / 2,
-      y: k.depth / 2,
-      z: k.wall,
-      plane: k.depth / 2,
-      u0,
-      u1: u0 + cw,
-      // 服は低いので、かごの縁より少し上で離しても入るように
-      z0: 0,
-      z1: k.height + 0.25,
-    });
+  const k = room.clothShelf;
+  const cc = clothCell(room);
+  const cy = clothSpotY(room);
+  for (let r = 0; r < k.rows; r++) {
+    for (let c = 0; c < k.cols; c++) {
+      const u0 = k.x0 + k.side + c * (cc.w + k.side);
+      const z0 = k.board + r * (cc.h + k.board);
+      spots.push({ id: `cloth${r * k.cols + c + 1}`, kind: 'cloth', face: 'y', x: u0 + cc.w / 2, y: cy, z: z0, plane: cy, u0, u1: u0 + cc.w, z0, z1: z0 + cc.h });
+    }
   }
   spotCache.set(room, spots);
   return spots;
@@ -172,7 +174,7 @@ export function footprints(room: RoomDef): Footprint[] {
   const b = room.bookshelf;
   const t = room.toyShelf;
   const s = room.sofa;
-  const k = room.basket;
+  const k = room.clothShelf;
   const fs: Footprint[] = [
     // 本棚。本棚とおもちゃ棚のあいだの奥の角（物が隠れてしまう）も、本棚の前に出す
     { x0: 0, y0: 0, x1: b.depth, y1: b.y1, push: 'x' },
@@ -191,7 +193,7 @@ const overlap = (a0: number, a1: number, b0: number, b1: number) => a0 < b1 && b
 /** 部屋の定義がおかしくないか調べる。問題があれば文章のリストを返す（空なら OK） */
 export function checkRoom(room: RoomDef): string[] {
   const errors: string[] = [];
-  const { size, bookshelf: bs, toyShelf: ts, mugShelf: ms, sofa, windowsill: ws, basket: bk, bin } = room;
+  const { size, bookshelf: bs, toyShelf: ts, mugShelf: ms, sofa, windowsill: ws, clothShelf: cs, bin } = room;
 
   for (const id of SHAPES) {
     const sh = room.shapes[id];
@@ -201,6 +203,9 @@ export function checkRoom(room: RoomDef): string[] {
     }
     if (!KINDS.includes(sh.kind)) errors.push(`形 ${id} の kind ${sh.kind} がわからない`);
     if (!(sh.w > 0 && sh.d > 0 && sh.h > 0)) errors.push(`形 ${id} の大きさが0以下`);
+    const sp = sh.spread;
+    if (sh.kind === 'cloth' && !sp) errors.push(`服（${id}）に広げたときの大きさ（spread）がない`);
+    if (sp && !(sp.w > 0 && sp.d > 0 && sp.h > 0)) errors.push(`形 ${id} の広げたときの大きさが0以下`);
   }
   if (errors.length) return errors;
 
@@ -227,15 +232,16 @@ export function checkRoom(room: RoomDef): string[] {
   if (book.d > bs.depth) errors.push('本の奥行きが本棚より深い');
   if (count.book > levelCapacity(room) * bs.levels.length) errors.push('本が本棚に入りきらない');
 
-  // おもちゃ棚・マグの棚・ソファ・窓辺・洗濯かご
+  // おもちゃ棚・マグの棚・ソファ・窓辺・服の棚
   const kindSpots = (k: Kind) => spotsOf(room).filter((sp) => sp.kind === k).length;
   const cell = toyCell(room);
+  const cc = clothCell(room);
   const sill = sillRange(room);
   if (count.toy > kindSpots('toy')) errors.push('おもちゃがおもちゃ棚に入りきらない');
   if (count.mug > kindSpots('mug')) errors.push('マグがマグの棚に入りきらない');
   if (count.cushion > kindSpots('cushion')) errors.push('クッションがソファに入りきらない');
   if (count.plant > kindSpots('plant')) errors.push('植木鉢が窓辺に入りきらない');
-  if (count.cloth > kindSpots('cloth')) errors.push('服が洗濯かごに入りきらない');
+  if (count.cloth > kindSpots('cloth')) errors.push('服が服の棚に入りきらない');
   for (const id of SHAPES) {
     const sh = room.shapes[id];
     if (sh.kind === 'toy' && (sh.w > cell.w || sh.h > cell.h || sh.d / 2 > TOY_FRONT || sh.d / 2 > ts.depth - ts.back - TOY_FRONT))
@@ -244,7 +250,8 @@ export function checkRoom(room: RoomDef): string[] {
     if (sh.kind === 'cushion' && (sh.w > (sofa.y1 - sofa.y0 - sofa.arm * 2) / sofa.seats || sofa.seatZ + sh.h > sofa.backH || sofa.back + sh.d > sofa.depth))
       errors.push('クッションがソファの席に入らない');
     if (sh.kind === 'plant' && (sh.w > (sill.x1 - sill.x0) / ws.spots || sh.d > ws.depth || sill.z + sh.h > room.window.z1)) errors.push(`植木鉢（${id}）が窓辺に入らない`);
-    if (sh.kind === 'cloth' && (sh.w > basketCell(room) || sh.d > bk.depth - bk.wall * 2 || bk.wall + sh.h > bk.height)) errors.push(`服（${id}）が洗濯かごに入らない`);
+    if (sh.kind === 'cloth' && (sh.w > cc.w || sh.h > cc.h || sh.d / 2 > CLOTH_FRONT || sh.d / 2 > cs.depth - cs.back - CLOTH_FRONT))
+      errors.push(`服（${id}）が服の棚のマスに入らない`);
   }
 
   // 部屋からはみ出していないか、壁ぞいの物がぶつかっていないか
@@ -253,17 +260,17 @@ export function checkRoom(room: RoomDef): string[] {
   if (!(ts.x0 > 0 && ts.x1 < size.w && ts.depth < size.d && ts.height <= size.h)) errors.push('おもちゃ棚が部屋からはみ出している');
   if (!(ms.x0 > 0 && ms.x1 < size.w && ms.depth < size.d && ms.z + ms.board * 2 + ms.gap <= size.h)) errors.push('マグの棚が部屋からはみ出している');
   if (!(sofa.y0 > 0 && sofa.y1 < size.d && sofa.depth < size.w)) errors.push('ソファが部屋からはみ出している');
-  if (!(bk.x0 > 0 && bk.x1 < size.w && bk.depth < size.d && bk.height <= size.h)) errors.push('洗濯かごが部屋からはみ出している');
+  if (!(cs.x0 > 0 && cs.x1 < size.w && cs.depth < size.d && cs.height <= size.h)) errors.push('服の棚が部屋からはみ出している');
   if (!(sill.x0 > 0 && sill.x1 < size.w && ws.depth < size.d)) errors.push('窓辺が部屋からはみ出している');
   if (overlap(bs.y0, bs.y1, sofa.y0, sofa.y1)) errors.push('本棚とソファが重なっている');
   const wn = room.window;
-  // 窓は窓辺の板もふくめて見る。洗濯かごは床に置くので、床に置いたおもちゃ棚とだけぶつかる
+  // 窓は窓辺の板もふくめて見る。服の棚は床に置くので、床に置いたおもちゃ棚とだけぶつかる
   if (overlap(ts.x0, ts.x1, sill.x0, sill.x1) || overlap(ts.x0, ts.x1, ms.x0, ms.x1) || overlap(sill.x0, sill.x1, ms.x0, ms.x1) || overlap(wn.x0, wn.x1, ms.x0, ms.x1))
     errors.push('右の壁の、おもちゃ棚・窓（窓辺）・マグの棚が重なっている');
-  if (overlap(ts.x0, ts.x1, bk.x0, bk.x1)) errors.push('おもちゃ棚と洗濯かごが重なっている');
-  // 洗濯かごの上に乗った猫が、マグの棚（背板の下の端は ms.z − 0.15）にぶつからない
-  if (overlap(bk.x0, bk.x1, ms.x0, ms.x1) && bk.height + CAT_H > ms.z - 0.15) errors.push('洗濯かごに乗った猫がマグの棚にぶつかる');
-  if (overlap(bk.x0, bk.x1, bin.x - bin.r, bin.x + bin.r) && bk.depth > bin.y - bin.r) errors.push('洗濯かごとゴミ箱が重なっている');
+  if (overlap(ts.x0, ts.x1, cs.x0, cs.x1)) errors.push('おもちゃ棚と服の棚が重なっている');
+  // 服の棚の上に乗った猫が、マグの棚（背板の下の端は ms.z − 0.15）にぶつからない
+  if (overlap(cs.x0, cs.x1, ms.x0, ms.x1) && cs.height + CAT_H > ms.z - 0.15) errors.push('服の棚に乗った猫がマグの棚にぶつかる');
+  if (overlap(cs.x0, cs.x1, bin.x - bin.r, bin.x + bin.r) && cs.depth > bin.y - bin.r) errors.push('服の棚とゴミ箱が重なっている');
   if (!inRoom(bin.x - bin.r, bin.y - bin.r) || !inRoom(bin.x + bin.r, bin.y + bin.r)) errors.push('ゴミ箱が部屋からはみ出している');
   if (!inRoom(room.catRest.x, room.catRest.y)) errors.push('猫の休む場所が部屋の外');
 

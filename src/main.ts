@@ -4,10 +4,10 @@ import { KIND_NAME, ROOM, spotOf } from './data/room';
 import { installPointer } from './input/pointer';
 import { project } from './iso/project';
 import { createRng, randomSeed } from './lib/rng';
-import { buzz, isSoundOn, play, setSoundOn, unlock } from './sound';
+import { isSoundOn, play, setSoundOn, unlock } from './sound';
 import { birdPose } from './state/bird';
 import { catPose } from './state/cat';
-import { addTrash, floorPose, initialState, insertBook, isClean, kindOf, liftOut, locate, placeOnFloor, putInSpot, storedPose, throwAway } from './state/room';
+import { addTrash, floorPose, fold, initialState, insertBook, isClean, isSpread, kindOf, liftOut, locate, placeOnFloor, putInSpot, storedPose, throwAway } from './state/room';
 import { isVisiting, visitNow, visitTick, type Visit, type VisitConfig } from './state/visit';
 import type { Kind, RoomState, TrashKind } from './types';
 import { clampCamera, edgePush, initialCamera, panBy, viewOf, zoomAround, type Camera } from './view/camera';
@@ -102,7 +102,7 @@ const HINT: Record<Kind, string> = {
   mug: 'マグ：窓の右の棚へ',
   cushion: 'クッション：ソファの空いている席へ',
   plant: '植木鉢：窓辺の空いている所へ',
-  cloth: '服：洗濯かごの空いている所へ',
+  cloth: '服：服の棚の空いているマスへ',
 };
 const TRASH_NAME: Record<TrashKind, string> = { paper: '紙くず', snack: 'お菓子の袋', twig: '小枝', leaf: '葉っぱ' };
 
@@ -114,6 +114,7 @@ function renderInfo(): void {
     const k = kindOf(ROOM, state, id);
     const t = state.trash[id];
     if (t) text = `${TRASH_NAME[t.kind]}：ゴミ箱へ`;
+    else if (k === 'cloth' && isSpread(state, id)) text = '服：タップしてたたんでから、服の棚へ';
     else if (k && k !== 'trash') text = HINT[k];
   }
   if (infoEl.textContent !== text) infoEl.textContent = text;
@@ -142,13 +143,18 @@ function tumble(prev: RoomState, next: RoomState, now: number): void {
     const q = prev.floor[id];
     if (!q || anims.has(id) || q.z - p.z < 0.01) continue;
     const dur = CONFIG.feel.tumbleMs * Math.sqrt(Math.max(0.25, q.z - p.z));
-    anims.set(id, { kind: 'fall', from: floorPose(ROOM, id, q), start: now, dur });
+    anims.set(id, { kind: 'fall', from: floorPose(ROOM, prev, id, q), start: now, dur });
     play('drop', dur / 1000);
   }
 }
 
 function settle(id: string): void {
   anims.set(id, { kind: 'settle', start: performance.now(), dur: CONFIG.feel.settleMs });
+}
+
+/** しまったときに、ポンと弾む */
+function pop(id: string): void {
+  anims.set(id, { kind: 'pop', start: performance.now(), dur: CONFIG.feel.popMs });
 }
 
 function floorTurn(id: string): boolean {
@@ -161,9 +167,20 @@ function whyText(t: Target): string | null {
   if ((t.kind !== 'level' && t.kind !== 'spot') || t.ok) return null;
   if (t.why === 'full') return 'この段はいっぱい';
   if (t.why === 'taken') return 'ここはもう入ってる';
+  if (t.why === 'spread') return 'たたんでからしまう';
   if (t.kind === 'level') return 'ここは本の段';
   const sp = spotOf(ROOM, t.spot);
   return sp ? `ここは${KIND_NAME[sp.kind]}の場所` : null;
+}
+
+/** 広げてある服をたたむ（タップしたとき）。たためたら true */
+function foldCloth(id: string): boolean {
+  if (!isSpread(state, id) || locate(state, id).at !== 'floor') return false;
+  selected = null;
+  setState(fold(ROOM, state, id));
+  pop(id);
+  play('fold');
+  return true;
 }
 
 /** ゴミをゴミ箱に捨てる。離した所（タップで捨てたときは、床のゴミの所）から、ゴミ箱に吸い込まれていく */
@@ -176,7 +193,6 @@ function toss(id: string, from: { X: number; Y: number } | null): void {
   const dur = CONFIG.feel.tossMs;
   tosses.push({ trash, from: start, start: performance.now(), dur });
   play('bin', dur / 1000);
-  window.setTimeout(() => buzz(CONFIG.sound.vibrate.bin), dur);
 }
 
 function drop(id: string, t: Target, from: { X: number; Y: number } | null): void {
@@ -184,9 +200,8 @@ function drop(id: string, t: Target, from: { X: number; Y: number } | null): voi
   if (t.kind === 'level' || t.kind === 'spot') {
     if (t.ok) {
       setState(t.kind === 'level' ? insertBook(ROOM, state, id, t.level, t.index) : putInSpot(ROOM, state, id, t.spot));
-      settle(id);
+      pop(id);
       play('put');
-      buzz(CONFIG.sound.vibrate.put);
       return;
     }
     // しまえない所で離したら、その前の床に落ちる（失敗っぽい音は鳴らさない。床の音だけ）
@@ -213,6 +228,7 @@ const pointer = installPointer(svg, {
     selected = id;
     dirty = true;
   },
+  fold: foldCloth,
   pickAt: (X, Y, tol) => pickAt(ROOM, state, X, Y, tol),
   targetAt: (id, X, Y, snap) => targetAt(ROOM, lifted(id), id, X, Y, snap),
   dragMove: (id, X, Y, lift, target) => {
@@ -268,14 +284,15 @@ function stepCamAnim(now: number): void {
   if (drag) pointer.refresh();
 }
 
-// 音：ブラウザのきまりで、画面にさわってから鳴らせるようになる
-for (const type of ['pointerdown', 'pointerup', 'keydown'] as const) window.addEventListener(type, unlock, { passive: true });
+// 音：ブラウザのきまりで、画面にさわってから鳴らせるようになる。
+// 部屋の操作より先に呼ぶ（capture）ので、さわった1回目の音から鳴る
+for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'] as const) window.addEventListener(type, unlock, { capture: true, passive: true });
 
 function renderSoundBtn(): void {
   const isOn = isSoundOn();
   soundBtn.setAttribute('aria-pressed', String(isOn));
-  soundBtn.setAttribute('aria-label', isOn ? '音と振動を消す' : '音と振動を出す');
-  soundBtn.title = isOn ? '音と振動を消す' : '音と振動を出す';
+  soundBtn.setAttribute('aria-label', isOn ? '音を消す' : '音を出す');
+  soundBtn.title = isOn ? '音を消す' : '音を出す';
   soundBtn.classList.toggle('off', !isOn);
 }
 soundBtn.addEventListener('click', () => {
@@ -300,7 +317,8 @@ function runVisitSteps(now: number): void {
       const from = storedPose(ROOM, state, st.id);
       if (!from) continue;
       if (selected === st.id) selected = null;
-      setState(placeOnFloor(ROOM, state, st.id, st.to.x, st.to.y, st.to.turn));
+      // 服は広がって落ちる
+      setState(placeOnFloor(ROOM, state, st.id, st.to.x, st.to.y, st.to.turn, st.to.spread));
       anims.set(st.id, { kind: 'fall', from, start: now, dur: CONFIG.feel.fallMs });
       play('drop', CONFIG.feel.fallMs / 1000);
     }

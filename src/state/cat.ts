@@ -1,7 +1,7 @@
 import { sillRange, spotOf } from '../data/room';
 import { randInt, shuffle } from '../lib/rng';
 import type { Dest, RoomDef, RoomState, Spot } from '../types';
-import { CAT_BODY, clampToFloor, floorRadius, storedPose } from './room';
+import { canSpread, CAT_BODY, clampToFloor, floorRadius, storedPose } from './room';
 
 /** 猫のふるまい。時間（ms）と乱数は外から渡す。描画とは分けてある */
 
@@ -23,7 +23,7 @@ export interface P3 {
   z: number;
 }
 
-export type Furniture = 'bookshelf' | 'toyShelf' | 'mugShelf' | 'sofa' | 'windowsill' | 'basket';
+export type Furniture = 'bookshelf' | 'toyShelf' | 'mugShelf' | 'sofa' | 'windowsill' | 'clothShelf';
 
 export interface MessStep {
   id: string;
@@ -32,7 +32,8 @@ export interface MessStep {
   /** 落とす前にあった場所（そこにもう無ければ落とさない） */
   from: Dest;
   at: number;
-  to: { x: number; y: number; turn: boolean };
+  /** 落ちる所。spread は、服が広がって落ちる */
+  to: { x: number; y: number; turn: boolean; spread: boolean };
 }
 
 /** 猫が飛び乗る家具1つ分 */
@@ -59,7 +60,7 @@ export interface MessPlan {
 
 const JUMP_HEIGHT = 1.2;
 
-export const FURNITURE_OF: Record<Spot['kind'], Furniture> = { toy: 'toyShelf', mug: 'mugShelf', cushion: 'sofa', plant: 'windowsill', cloth: 'basket' };
+export const FURNITURE_OF: Record<Spot['kind'], Furniture> = { toy: 'toyShelf', mug: 'mugShelf', cushion: 'sofa', plant: 'windowsill', cloth: 'clothShelf' };
 
 interface Held {
   id: string;
@@ -120,9 +121,8 @@ function perch(room: RoomDef, f: Furniture, cx: number, cy: number): P3 {
       const w = sillRange(room);
       return alongX(w.x0, w.x1, room.windowsill.depth, w.z);
     }
-    case 'basket': {
-      // かごの縁に乗る
-      const k = room.basket;
+    case 'clothShelf': {
+      const k = room.clothShelf;
       return alongX(k.x0, k.x1, k.depth, k.height);
     }
   }
@@ -141,8 +141,8 @@ function frontOf(room: RoomDef, f: Furniture): { face: 'x' | 'y'; plane: number 
       return { face: 'y', plane: room.mugShelf.depth };
     case 'windowsill':
       return { face: 'y', plane: room.windowsill.depth };
-    case 'basket':
-      return { face: 'y', plane: room.basket.depth };
+    case 'clothShelf':
+      return { face: 'y', plane: room.clothShelf.depth };
   }
 }
 
@@ -182,8 +182,10 @@ export function planMess(
       const out = front.plane + 0.4 + rng() * cfg.scatter;
       const side = (rng() - 0.5) * 1.2;
       const [x, y] = front.face === 'x' ? [out, (c.pose?.y ?? cy) + side] : [(c.pose?.x ?? cx) + side, out];
-      const p = clampToFloor(room, x, y, floorRadius(room, s, c.id));
-      steps.push({ id: c.id, stop: stops.length, from: c.from, at: firstAt + i * cfg.dropIntervalMs, to: { ...p, turn: rng() < 0.5 } });
+      // 服は、落ちると広がる
+      const spread = canSpread(room, c.id);
+      const p = clampToFloor(room, x, y, floorRadius(room, s, c.id, spread));
+      steps.push({ id: c.id, stop: stops.length, from: c.from, at: firstAt + i * cfg.dropIntervalMs, to: { ...p, turn: rng() < 0.5, spread } });
     });
     const leaveAt = firstAt + (chosen.length - 1) * cfg.dropIntervalMs + cfg.stayMs;
     stops.push({ furniture: f, spot: perch(room, f, cx, cy), jumpAt: t, leaveAt });

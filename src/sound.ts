@@ -1,12 +1,13 @@
 import { CONFIG } from './config';
 
 /**
- * 音と振動。音は Web Audio で、その場で作る（音のファイルは使わない）。
+ * 音。Web Audio で、その場で作る（音のファイルは使わない）。
  * ブラウザのきまりで、画面に一度さわるまでは鳴らない（unlock を、さわったときに呼ぶ）。
- * 「音」ボタンで、音と振動をまとめて消せる（ブラウザに覚えておく）
+ * iPhone はマナーモードのあいだは鳴らない（iPhone のきまりどおり）。
+ * 「音」ボタンで消せる（ブラウザに覚えておく）
  */
 
-export type SoundName = 'put' | 'floor' | 'bin' | 'drop';
+export type SoundName = 'put' | 'floor' | 'bin' | 'drop' | 'fold';
 
 const KEY = 'katazuke.sound';
 
@@ -24,6 +25,8 @@ let master: GainNode | null = null;
 let noiseBuf: AudioBuffer | null = null;
 /** 最後に「ポトッ」を鳴らす時刻（AudioContext の時刻、秒） */
 let lastDrop = -Infinity;
+/** さわったときに鳴らせるように頼んで、まだ返事が来ていない（そのあいだに鳴らす音は、鳴らせるようになったら鳴る） */
+let resuming = false;
 
 export function isSoundOn(): boolean {
   return on;
@@ -39,7 +42,11 @@ export function setSoundOn(next: boolean): void {
   if (next) unlock();
 }
 
-/** 画面にさわったときに呼ぶ。音を鳴らせるようにする */
+/**
+ * 画面にさわったときに呼ぶ。音を鳴らせるようにする。
+ * iPhone の Safari が「さわった」と認めるのは touchend・click などなので、いろいろなイベントから呼ぶ。
+ * 画面を消したりアプリを切り替えたりすると、iPhone では止まる（interrupted）ので、そのたびに戻す
+ */
 export function unlock(): void {
   if (!on) return;
   if (!ctx) {
@@ -57,22 +64,20 @@ export function unlock(): void {
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   }
-  if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined);
-}
-
-/** 振動（対応しているスマホだけ。iPhone の Safari は対応していない） */
-export function buzz(ms: number): void {
-  if (!on || ms <= 0) return;
-  try {
-    navigator.vibrate?.(ms);
-  } catch {
-    // 振動できなくても、遊ぶのには困らない
-  }
+  if (ctx.state === 'running' || ctx.state === 'closed') return;
+  resuming = true;
+  ctx
+    .resume()
+    .catch(() => undefined)
+    .finally(() => {
+      resuming = false;
+    });
 }
 
 /** delaySec 秒あとに鳴らす */
 export function play(name: SoundName, delaySec = 0): void {
-  if (!on || !ctx || !master || ctx.state !== 'running') return;
+  // 鳴らせるように頼んだばかりのときも、予約しておく（さわった1回目から鳴るように）
+  if (!on || !ctx || !master || (ctx.state !== 'running' && !resuming)) return;
   const t = ctx.currentTime + Math.max(0, delaySec);
   const S = CONFIG.sound;
   if (name === 'drop') {
@@ -142,6 +147,11 @@ export function makeSound(c: BaseAudioContext, out: AudioNode, noise: AudioBuffe
       // ポトッ：小さい、少し高めの床の音
       tone('sine', p.freq, p.freq * 0.6, p.gain, dur);
       hiss('lowpass', 1200, 0.7, p.gain * 0.4, dur * 0.6, 0.004);
+      break;
+    case 'fold':
+      // ファサッ：布がこすれる、ゆっくり立ち上がるザッを2回（2回目は低く、短く）
+      hiss('bandpass', p.freq, 0.8, p.gain, dur * 0.6, 0.03);
+      hiss('bandpass', p.freq * 0.55, 0.9, p.gain * 0.7, dur * 0.45, 0.02, t + dur * 0.5);
       break;
   }
 }

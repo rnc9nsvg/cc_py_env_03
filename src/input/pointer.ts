@@ -6,6 +6,8 @@ export interface PointerHost {
   enabled(): boolean;
   selected(): string | null;
   select(id: string | null): void;
+  /** タップした物が広げてある服なら、たたむ（たためたら true。選ぶのはしない） */
+  fold(id: string): boolean;
   /** SVG の座標 X, Y でつかめる物（tol は SVG の単位。物からこれだけ外れていてもつかむ） */
   pickAt(X: number, Y: number, tol: number): string | null;
   /** id の物を SVG の座標 X, Y で離したら、どこに行くか（snap は SVG の単位） */
@@ -53,6 +55,7 @@ function toSvg(svg: SVGSVGElement, clientX: number, clientY: number): { X: numbe
 
 /**
  * ドラッグ＆ドロップと、タップ2回（物をタップで選ぶ → 置きたい場所をタップ）の両方を受け取る。
+ * 広げてある服をタップしたときは、選ばずにたたむ。
  * 部屋の拡大・移動も：2本指でピンチ、何もない所をなぞる、マウスのホイール
  */
 export function installPointer(svg: SVGSVGElement, host: PointerHost): PointerControl {
@@ -196,8 +199,9 @@ export function installPointer(svg: SVGSVGElement, host: PointerHost): PointerCo
   // iPhone の Safari：部屋の上でのピンチで、ページ全体が拡大されないように
   svg.addEventListener('gesturestart', (e) => e.preventDefault());
 
-  /** タップ：物を選ぶ → 置きたい場所をタップ */
+  /** タップ：広げてある服ならたたむ。ほかの物は、選ぶ → 置きたい場所をタップ */
   const tap = (itemId: string | null, e: PointerEvent) => {
+    if (itemId && host.fold(itemId)) return;
     const sel = host.selected();
     if (!sel) {
       if (itemId) host.select(itemId);

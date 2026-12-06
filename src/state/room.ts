@@ -49,7 +49,26 @@ export function kindOf(room: RoomDef, s: RoomState, id: string): Kind | 'trash' 
   return shapeOf(room, id)?.kind ?? null;
 }
 
-export type PlaceCheck = { ok: true } | { ok: false; reason: 'kind' | 'full' | 'taken' };
+export type PlaceCheck = { ok: true } | { ok: false; reason: 'kind' | 'full' | 'taken' | 'spread' };
+
+/** 床に広げてある服か */
+export function isSpread(s: RoomState, id: string): boolean {
+  return s.spread?.[id] === true;
+}
+
+/** 広げられる物（服）か */
+export function canSpread(room: RoomDef, id: string): boolean {
+  return shapeOf(room, id)?.spread !== undefined;
+}
+
+/** id を広げてある／たたんである状態にする（ほかは変えない） */
+function withSpread(s: RoomState, id: string, on: boolean): RoomState {
+  if (isSpread(s, id) === on) return s;
+  const spread = { ...s.spread };
+  if (on) spread[id] = true;
+  else delete spread[id];
+  return { ...s, spread };
+}
 
 /** id の物を、そこにしまえるか */
 export function canPlace(room: RoomDef, s: RoomState, id: string, dest: Dest): PlaceCheck {
@@ -64,6 +83,8 @@ export function canPlace(room: RoomDef, s: RoomState, id: string, dest: Dest): P
   }
   const sp = spotOf(room, dest.spot);
   if (!sp || sp.kind !== sh.kind) return { ok: false, reason: 'kind' };
+  // 広げたままの服はしまえない（たたんでから）
+  if (isSpread(s, id)) return { ok: false, reason: 'spread' };
   const cur = s.spots[dest.spot];
   if (cur && cur !== id) return { ok: false, reason: 'taken' };
   return { ok: true };
@@ -99,7 +120,7 @@ export function liftOut(room: RoomDef, s: RoomState, id: string): RoomState {
   delete floor[id];
   const spots: Record<string, string> = {};
   for (const [k, v] of Object.entries(s.spots)) if (v !== id) spots[k] = v;
-  const next = { levels: s.levels.map((ids) => ids.filter((x) => x !== id)), spots, floor, trash: s.trash };
+  const next: RoomState = { ...s, levels: s.levels.map((ids) => ids.filter((x) => x !== id)), spots, floor };
   return id in s.floor ? settleFloor(room, next) : next;
 }
 
@@ -112,11 +133,17 @@ export function insertBook(room: RoomDef, s: RoomState, id: string, level: numbe
   return next;
 }
 
-/** 決まった置き場に置く。入るかどうかは canPlace で先に確かめる */
+/** 決まった置き場に置く。入るかどうかは canPlace で先に確かめる（しまった服は、たたんである） */
 export function putInSpot(room: RoomDef, s: RoomState, id: string, spot: string): RoomState {
-  const next = liftOut(room, s, id);
+  const next = withSpread(liftOut(room, s, id), id, false);
   next.spots[spot] = id;
   return next;
+}
+
+/** 床に広げてある服をたたむ（その場で小さくなる。上に乗っていた物は下りる）。広げてある服でなければ何もしない */
+export function fold(room: RoomDef, s: RoomState, id: string): RoomState {
+  if (!isSpread(s, id) || !(id in s.floor)) return s;
+  return settleFloor(room, withSpread(s, id, false));
 }
 
 /** 床に寝かせて置く物（本・クッション） */
@@ -124,12 +151,16 @@ export function liesFlat(sh: ShapeDef): boolean {
   return sh.kind === 'book' || sh.kind === 'cushion';
 }
 
-/** 置き方に合わせた、x・y・z 方向の大きさ */
-export function extentOf(sh: ShapeDef, pose: Pick<Pose, 'face' | 'lying'>): [number, number, number] {
+/** 置き方に合わせた、x・y・z 方向の大きさ（広げてある服は、広げたときの大きさ） */
+export function extentOf(sh: ShapeDef, pose: Pick<Pose, 'face' | 'lying' | 'spread'>): [number, number, number] {
   let along = sh.w;
   let deep = sh.d;
   let tall = sh.h;
-  if (pose.lying && liesFlat(sh)) {
+  if (pose.spread && sh.spread) {
+    along = sh.spread.w;
+    deep = sh.spread.d;
+    tall = sh.spread.h;
+  } else if (pose.lying && liesFlat(sh)) {
     along = sh.h;
     deep = Math.max(sh.w, sh.d);
     tall = Math.min(sh.w, sh.d);
@@ -169,9 +200,9 @@ export function storedPose(room: RoomDef, s: RoomState, id: string): Pose | null
   return null;
 }
 
-export function floorPose(room: RoomDef, id: string, p: FloorPos): Pose {
+export function floorPose(room: RoomDef, s: RoomState, id: string, p: FloorPos): Pose {
   const sh = shapeOf(room, id);
-  return { x: p.x, y: p.y, z: p.z, face: p.turn ? 'x' : 'y', lying: sh ? liesFlat(sh) : false };
+  return { x: p.x, y: p.y, z: p.z, face: p.turn ? 'x' : 'y', lying: sh ? liesFlat(sh) : false, ...(isSpread(s, id) ? { spread: true } : {}) };
 }
 
 export interface Box {
@@ -192,7 +223,7 @@ function floorBoxAt(room: RoomDef, s: RoomState, id: string, p: FloorPos): Box |
   const t = s.trash[id];
   if (t) return boxAt(p.x, p.y, p.z, trashExtent(t, p.turn));
   const sh = shapeOf(room, id);
-  return sh ? boxAt(p.x, p.y, p.z, extentOf(sh, floorPose(room, id, p))) : null;
+  return sh ? boxAt(p.x, p.y, p.z, extentOf(sh, floorPose(room, s, id, p))) : null;
 }
 
 /** 物が占めている箱（しまってある物も、床の物も。捨てた物は null） */
@@ -245,13 +276,13 @@ export function settleFloor(room: RoomDef, s: RoomState): RoomState {
   return { ...s, floor };
 }
 
-/** 床に置いたときに、物の中心から端までのだいたいの長さ */
-export function floorRadius(room: RoomDef, s: RoomState, id: string): number {
+/** 床に置いたときに、物の中心から端までのだいたいの長さ（spread は、広げて置くか。ふだんはいまの状態） */
+export function floorRadius(room: RoomDef, s: RoomState, id: string, spread = isSpread(s, id)): number {
   const t = s.trash[id];
   if (t) return t.r;
   const sh = shapeOf(room, id);
   if (!sh) return 0.3;
-  const [dx, dy] = extentOf(sh, { face: 'y', lying: true });
+  const [dx, dy] = extentOf(sh, { face: 'y', lying: true, spread });
   return Math.max(dx, dy) / 2;
 }
 
@@ -299,10 +330,13 @@ export function clampToFloor(room: RoomDef, x: number, y: number, r: number): { 
   return { x, y };
 }
 
-/** 床に置く（棚から下ろすのもこれ）。下にほかの物があれば、その上に乗る */
-export function placeOnFloor(room: RoomDef, s: RoomState, id: string, x: number, y: number, turn = false): RoomState {
-  const lifted = liftOut(room, s, id);
-  const p = clampToFloor(room, x, y, floorRadius(room, s, id));
+/**
+ * 床に置く（棚から下ろすのもこれ）。下にほかの物があれば、その上に乗る。
+ * spread を true にすると、服を広げて置く（猫が落とした服）。false ならたたんで置く。ふだん（undefined）はいまの状態のまま
+ */
+export function placeOnFloor(room: RoomDef, s: RoomState, id: string, x: number, y: number, turn = false, spread?: boolean): RoomState {
+  const lifted = spread === undefined || !canSpread(room, id) ? liftOut(room, s, id) : withSpread(liftOut(room, s, id), id, spread);
+  const p = clampToFloor(room, x, y, floorRadius(room, lifted, id));
   const z = restHeight(room, lifted, id, p.x, p.y, turn);
   return { ...lifted, floor: { ...lifted.floor, [id]: { ...p, z, turn } } };
 }
@@ -357,14 +391,14 @@ export const CAT_BODY = {
 } as const;
 
 /**
- * 床の (x, y) に半径 r の物を置くと、休んでいる猫・ゴミ箱・洗濯かごの後ろに隠れるか（重なるときも）。
- * 画面の上で、物の床の範囲と猫・ゴミ箱・洗濯かごの絵の範囲（どれも外側の四角で見る）が重なっていて、
+ * 床の (x, y) に半径 r の物を置くと、休んでいる猫・ゴミ箱・服の棚の後ろに隠れるか（重なるときも）。
+ * 画面の上で、物の床の範囲と猫・ゴミ箱・服の棚の絵の範囲（どれも外側の四角で見る）が重なっていて、
  * 物がそれより手前（後から描かれる側）でなければ、隠れるとみなす
  */
 export function hiddenOnFloor(room: RoomDef, x: number, y: number, r: number): boolean {
   const c = room.catRest;
   const b = room.bin;
-  const k = room.basket;
+  const k = room.clothShelf;
   const talls = [
     { x0: c.x + CAT_BODY.x0, x1: c.x + CAT_BODY.x1, y0: c.y + CAT_BODY.y0, y1: c.y + CAT_BODY.y1, h: CAT_BODY.h },
     { x0: b.x - b.r, x1: b.x + b.r, y0: b.y - b.r, y1: b.y + b.r, h: b.h },
@@ -444,7 +478,10 @@ export function initialState(room: RoomDef, seed: number, cfg: PileConfig = CONF
     trash[t.id] = t;
     out.push(t.id);
   }
-  s = { ...s, trash };
+  // 床に出す服は、広げてある
+  const spread: Record<string, true> = {};
+  for (const id of out) if (canSpread(room, id)) spread[id] = true;
+  s = { ...s, trash, spread };
 
   // 山の真ん中を決める（猫の休む場所から離して、山どうしも離す）
   const all = shuffle(rng, out);
@@ -471,7 +508,7 @@ export function initialState(room: RoomDef, seed: number, cfg: PileConfig = CONF
       const d = Math.sqrt(rng()) * reach;
       const turn = rng() < 0.5;
       const p = clampToFloor(room, c.x + Math.cos(a) * d, c.y + Math.sin(a) * d, r);
-      // 休んでいる猫・ゴミ箱・洗濯かごの後ろには置かない（見えなくなるので）
+      // 休んでいる猫・ゴミ箱・服の棚の後ろには置かない（見えなくなるので）
       if (hiddenOnFloor(room, p.x, p.y, r)) continue;
       const b = floorBoxAt(room, s, id, { ...p, z: restHeight(room, s, id, p.x, p.y, turn), turn });
       const top = b ? b.z1 : 0;
