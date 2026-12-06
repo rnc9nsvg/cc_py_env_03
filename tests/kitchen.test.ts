@@ -112,9 +112,9 @@ describe('キッチンの中身', () => {
     expect(initialState(KITCHEN, 5)).toEqual(initialState(KITCHEN, 5));
     const homes = makeHouse(ROOMS, 12);
     expect(homes[3]!.state).toEqual(initialState(KITCHEN, roomSeed(12, 4)));
-    // 庭は前と同じ（3番目）のシードのまま
+    // 庭は前と同じ（3番目）のシードのまま（キッチン・寝室を前に入れても）
     const garden = ROOMS.find((r) => r.id === 'garden') as RoomDef;
-    expect(homes[4]!.state).toEqual(initialState(garden, roomSeed(12, 3)));
+    expect(homes[5]!.state).toEqual(initialState(garden, roomSeed(12, 3)));
   });
 
   it('猫が乗る家具（食器棚・調味料ラック）も、部屋の絵に入る', () => {

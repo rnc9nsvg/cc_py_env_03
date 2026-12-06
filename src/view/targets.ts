@@ -1,7 +1,7 @@
 import { CONFIG } from '../config';
-import { spotsOf, stacksOf } from '../data/room';
+import { bedRange, DUVET_H, railRange, spotsOf, stacksOf } from '../data/room';
 import { project, unproject, xOnPlaneY, yOnPlaneX, type Pt } from '../iso/project';
-import { boxOf, canPlace, innerRange, isTrash, kindOf, rowSlots } from '../state/room';
+import { boxOf, canPlace, innerRange, isTrash, kindOf, railSlots, rowSlots } from '../state/room';
 import type { RoomDef, RoomState, Spot, Stack } from '../types';
 
 /** SVG の座標で「どの物をつかむか」「どこに置こうとしているか」を割り出す。描画とは分けてある */
@@ -13,6 +13,8 @@ export type Target =
   | { kind: 'spot'; spot: string; ok: boolean; why?: Why; below: { x: number; y: number } }
   /** 重ねる所（食器棚）。いちばん上に重ねる */
   | { kind: 'stack'; stack: string; ok: boolean; why?: Why; below: { x: number; y: number } }
+  /** クローゼットの棒（寝室）。奥から index 番目にかける */
+  | { kind: 'rail'; index: number; ok: boolean; why?: Why; below: { x: number; y: number } }
   | { kind: 'bin'; ok: boolean }
   | { kind: 'floor'; x: number; y: number };
 
@@ -24,6 +26,40 @@ export function levelQuad(room: RoomDef, level: number): Pt[] {
   const [a, b] = innerRange(room);
   const x = sh.depth;
   return [project(x, a, lv.z), project(x, b, lv.z), project(x, b, lv.z + lv.h), project(x, a, lv.z + lv.h)];
+}
+
+/** クローゼットの、洋服をかける所の前の面の四隅（棒の高さから、いちばん長い洋服のすそまで） */
+export function railQuad(room: RoomDef): Pt[] {
+  const c = room.closet;
+  if (!c) return [];
+  const { a, b } = railRange(c);
+  const y = c.depth;
+  const z0 = c.board;
+  const z1 = c.railZ;
+  return [project(a, y, z0), project(b, y, z0), project(b, y, z1), project(a, y, z1)];
+}
+
+/** 棒の、X の位置にかけると何番目（奥から）になるか（excludeId の洋服は数えない） */
+export function railIndex(room: RoomDef, s: RoomState, X: number, excludeId: string | null): number {
+  const x = xOnPlaneY(X, room.closet?.depth ?? 0);
+  const ids = (s.rail ?? []).filter((id) => id !== excludeId);
+  return railSlots(room, ids).filter((sl) => sl.x < x).length;
+}
+
+/**
+ * 画面の (X, Y) が、ベッドの布団の上か（寝室。布団をタップで整える）。
+ * 布団の箱（乱れているときは少しふくらむ）と、画面の1点の直線が交わるかで調べる。tol は SVG の単位
+ */
+export function duvetHit(room: RoomDef, X: number, Y: number, tol = 0): boolean {
+  const b = room.bed;
+  if (!b) return false;
+  const [y0, y1] = bedRange(b);
+  const e = tol / CONFIG.view.unitPx;
+  const p = unproject(X, Y, 0);
+  const z1 = b.mattressZ + DUVET_H * 2;
+  const tin = Math.max(b.duvetX0 - e - p.x, y0 - 0.1 - e - p.y, b.mattressZ - e);
+  const tout = Math.min(b.length + e - p.x, y1 + 0.1 + e - p.y, z1 + e);
+  return tin <= tout;
 }
 
 /** 決まった置き場（重ねる所も）の、置いた物の真ん中を通る面の四隅（画面で見える置き場の位置と合うように） */
@@ -152,7 +188,7 @@ function topOfStack(s: RoomState, id: string): string {
  */
 export function pickAt(room: RoomDef, s: RoomState, X: number, Y: number, tol: number, floorTol = 0): string | null {
   const floor = Object.keys(s.floor);
-  const all = [...s.levels.flat(), ...Object.values(s.spots), ...Object.values(s.stacks ?? {}).flat(), ...floor];
+  const all = [...s.levels.flat(), ...Object.values(s.spots), ...Object.values(s.stacks ?? {}).flat(), ...(s.rail ?? []), ...floor];
   const exact = frontHit(room, s, all, X, Y, 0);
   if (exact && s.floor[exact.id]) return exact.id;
   if (floorTol > 0) {
@@ -165,7 +201,11 @@ export function pickAt(room: RoomDef, s: RoomState, X: number, Y: number, tol: n
   return near ? topOfStack(s, near.id) : null;
 }
 
-type Near = { kind: 'level'; level: number; d: number } | { kind: 'spot'; spot: Spot; d: number } | { kind: 'stack'; stack: Stack; d: number };
+type Near =
+  | { kind: 'level'; level: number; d: number }
+  | { kind: 'spot'; spot: Spot; d: number }
+  | { kind: 'stack'; stack: Stack; d: number }
+  | { kind: 'rail'; d: number };
 
 /** いちばん近い段か置き場か重ねる所（snap より遠ければ null）。同じ近さなら、その物が入る種類を先に */
 function nearestDest(room: RoomDef, s: RoomState, id: string, X: number, Y: number, snap: number): Near | null {
@@ -173,6 +213,7 @@ function nearestDest(room: RoomDef, s: RoomState, id: string, X: number, Y: numb
   room.bookshelf?.levels.forEach((_, level) => cands.push({ kind: 'level', level, d: distToPoly([X, Y], levelQuad(room, level)) }));
   for (const sp of spotsOf(room)) cands.push({ kind: 'spot', spot: sp, d: distToPoly([X, Y], spotQuad(sp)) });
   for (const st of stacksOf(room)) cands.push({ kind: 'stack', stack: st, d: distToPoly([X, Y], spotQuad(st)) });
+  if (room.closet) cands.push({ kind: 'rail', d: distToPoly([X, Y], railQuad(room)) });
   const near = cands.filter((n) => n.d <= snap).sort((a, b) => a.d - b.d || Number(fits(room, s, id, b)) - Number(fits(room, s, id, a)));
   return near[0] ?? null;
 }
@@ -181,12 +222,13 @@ function nearestDest(room: RoomDef, s: RoomState, id: string, X: number, Y: numb
 function fits(room: RoomDef, s: RoomState, id: string, n: Near): boolean {
   const k = kindOf(room, s, id);
   if (n.kind === 'level') return k === 'book';
+  if (n.kind === 'rail') return k === 'garment';
   return (n.kind === 'spot' ? n.spot : n.stack).kind === k;
 }
 
 /** 画面の (X, Y) でいちばん手前に見えている物が、床の物か（id の物は数えない） */
 function frontIsFloor(room: RoomDef, s: RoomState, id: string, X: number, Y: number): boolean {
-  const ids = [...s.levels.flat(), ...Object.values(s.spots), ...Object.values(s.stacks ?? {}).flat(), ...Object.keys(s.floor)].filter((o) => o !== id);
+  const ids = [...s.levels.flat(), ...Object.values(s.spots), ...Object.values(s.stacks ?? {}).flat(), ...(s.rail ?? []), ...Object.keys(s.floor)].filter((o) => o !== id);
   const hit = frontHit(room, s, ids, X, Y, 0);
   return hit !== null && s.floor[hit.id] !== undefined;
 }
@@ -211,6 +253,12 @@ export function targetAt(room: RoomDef, s: RoomState, id: string, X: number, Y: 
     const c = canPlace(room, s, id, { at: 'spot', spot: sp.id });
     const below = sp.face === 'y' ? { x: xOnPlaneY(X, sp.plane), y: sp.plane } : { x: sp.plane, y: yOnPlaneX(X, sp.plane) };
     return { kind: 'spot', spot: sp.id, ok: c.ok, ...(c.ok ? {} : { why: c.reason }), below };
+  }
+  if (near?.kind === 'rail') {
+    const c = canPlace(room, s, id, { at: 'rail' });
+    const depth = room.closet?.depth ?? 0;
+    const below = { x: xOnPlaneY(X, depth), y: depth };
+    return { kind: 'rail', index: railIndex(room, s, X, id), ok: c.ok, ...(c.ok ? {} : { why: c.reason }), below };
   }
   if (near?.kind === 'stack') {
     const st = near.stack;

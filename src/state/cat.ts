@@ -1,4 +1,4 @@
-import { sillRange, spotOf } from '../data/room';
+import { bedRange, DUVET_H, HOOK_OUT, sillRange, spotOf } from '../data/room';
 import { randInt, shuffle } from '../lib/rng';
 import type { Dest, Furniture, RoomDef, RoomState } from '../types';
 import { canSpread, CAT_BODY, clampToFloor, floorRadius, stackIds, storedPose } from './room';
@@ -56,6 +56,8 @@ export interface MessPlan {
   steps: MessStep[];
   /** 休む場所に戻る時刻 */
   end: number;
+  /** ベッドに乗って、布団を乱す時刻（寝室。整えてあった布団に乗ったときだけ） */
+  rumpleAt?: number;
 }
 
 const JUMP_HEIGHT = 1.2;
@@ -65,7 +67,10 @@ interface Held {
   from: Dest;
 }
 
-/** 家具ごとに、落とせる物のまとまり（本棚は段ごと、ほかは家具ごと。食器棚は、重ねてある物ぜんぶで1つ） */
+/**
+ * 家具ごとに、落とせる物のまとまり（本棚は段ごと、ほかは家具ごと。食器棚は、重ねてある物ぜんぶで1つ。
+ * クローゼットは、かけてある洋服ぜんぶで1つ）。整えてある布団のベッドは、物がなくても乗る（布団を乱すので）
+ */
 function groups(room: RoomDef, s: RoomState, busyId: string | null): Map<Furniture, Held[][]> {
   const out = new Map<Furniture, Held[][]>();
   const add = (f: Furniture, g: Held[]) => {
@@ -87,6 +92,9 @@ function groups(room: RoomDef, s: RoomState, busyId: string | null): Map<Furnitu
       .filter(([, ids]) => busyId === null || !ids.includes(busyId))
       .flatMap(([stack, ids]) => ids.map((id) => ({ id, from: { at: 'stack', stack } as Dest }))),
   );
+  // 寝室：クローゼットの洋服と、整えてある布団
+  if (s.rail) add('closet', s.rail.filter((id) => id !== busyId).map((id) => ({ id, from: { at: 'rail' } as Dest })));
+  if (room.bed && !s.messyBed && !out.has('bed')) out.set('bed', [[]]);
   return out;
 }
 
@@ -171,6 +179,21 @@ function perch(room: RoomDef, f: Furniture, cx: number, cy: number): P3 {
       const r = room.spiceRack!;
       return alongX(r.x0, r.x1, r.depth, r.z + r.rows * (r.board + r.gap) + r.board);
     }
+    case 'bed': {
+      // 布団の上に乗る
+      const b = room.bed!;
+      const [a, c] = bedRange(b);
+      return { x: fit(cx, b.head, b.length, B.x0, B.x1), y: fit(cy, a, c, B.y0, B.y1), z: b.mattressZ + DUVET_H };
+    }
+    case 'closet': {
+      const c = room.closet!;
+      return alongX(c.x0, c.x1, c.depth, c.height);
+    }
+    case 'hooks': {
+      // フックの前の床から、前足でちょいと落とす
+      const h = room.hooks!;
+      return { x: HOOK_OUT + 0.65, y: fit(cy, h.y0, h.y1, B.y0, B.y1), z: 0 };
+    }
   }
 }
 
@@ -201,6 +224,13 @@ function frontOf(room: RoomDef, f: Furniture): { face: 'x' | 'y'; plane: number 
     case 'spiceRack':
       // カウンターの上のラックから落とした物は、カウンターの前に
       return { face: 'y', plane: Math.max(room.spiceRack!.depth, room.counter?.depth ?? 0) };
+    case 'bed':
+      // ベッドの横（手前の側）に落ちる
+      return { face: 'y', plane: room.bed!.y1 };
+    case 'closet':
+      return { face: 'y', plane: room.closet!.depth };
+    case 'hooks':
+      return { face: 'x', plane: HOOK_OUT + 0.3 };
   }
 }
 
@@ -222,6 +252,7 @@ export function planMess(
   const nStops = Math.min(furniture.length, randInt(rng, cfg.stops[0], cfg.stops[1]));
   const stops: CatStop[] = [];
   const steps: MessStep[] = [];
+  let rumpleAt: number | undefined;
   let t = now;
   for (const f of furniture.slice(0, nStops)) {
     const gs = all.get(f) ?? [];
@@ -229,9 +260,13 @@ export function planMess(
     const count = Math.min(g.length, randInt(rng, cfg.items[0], cfg.items[1]));
     // 食器棚は、重ねてあるいちばん上から
     const chosen = (f === 'cupboard' ? stackTops(s, g, count, rng) : shuffle(rng, g).slice(0, count)).map((h) => ({ ...h, pose: storedPose(room, s, h.id) }));
-    if (chosen.length === 0) continue;
-    const cx = chosen.reduce((a, c) => a + (c.pose?.x ?? 0), 0) / chosen.length;
-    const cy = chosen.reduce((a, c) => a + (c.pose?.y ?? 0), 0) / chosen.length;
+    // 整えてある布団のベッドは、落とす物がなくても乗って、布団を乱す
+    const rumple = f === 'bed' && !s.messyBed;
+    if (chosen.length === 0 && !rumple) continue;
+    const bd = room.bed;
+    const cx = chosen.length ? chosen.reduce((a, c) => a + (c.pose?.x ?? 0), 0) / chosen.length : bd ? (bd.duvetX0 + bd.length) / 2 : 0;
+    const cy = chosen.length ? chosen.reduce((a, c) => a + (c.pose?.y ?? 0), 0) / chosen.length : bd ? (bd.y0 + bd.y1) / 2 : 0;
+    if (rumple) rumpleAt = t + cfg.jumpMs;
 
     const front = frontOf(room, f);
     const firstAt = t + cfg.jumpMs + cfg.firstDropMs;
@@ -244,7 +279,7 @@ export function planMess(
       const p = clampToFloor(room, x, y, floorRadius(room, s, c.id, spread));
       steps.push({ id: c.id, stop: stops.length, from: c.from, at: firstAt + i * cfg.dropIntervalMs, to: { ...p, turn: rng() < 0.5, spread } });
     });
-    const leaveAt = firstAt + (chosen.length - 1) * cfg.dropIntervalMs + cfg.stayMs;
+    const leaveAt = firstAt + Math.max(0, chosen.length - 1) * cfg.dropIntervalMs + cfg.stayMs;
     stops.push({ furniture: f, spot: perch(room, f, cx, cy), jumpAt: t, leaveAt });
     t = leaveAt;
   }
@@ -255,6 +290,7 @@ export function planMess(
     stops,
     steps,
     end: t + cfg.jumpMs,
+    ...(rumpleAt !== undefined ? { rumpleAt } : {}),
   };
 }
 

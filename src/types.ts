@@ -5,9 +5,28 @@
 
 /**
  * しまう場所の種類。plant は植木鉢（庭では中くらいの鉢）、bigPot・smallPot は庭の大きい鉢・小さい鉢。
- * plate・bowl・pan・fruit・spice はキッチン（お皿・お椀・鍋とフライパン・果物・調味料のびん）
+ * plate・bowl・pan・fruit・spice はキッチン（お皿・お椀・鍋とフライパン・果物・調味料のびん）。
+ * pillow・plush・garment・clock・bag は寝室（枕・ぬいぐるみ・ハンガーにかける洋服・目覚まし時計・かばんと帽子）
  */
-export type Kind = 'book' | 'toy' | 'mug' | 'cushion' | 'plant' | 'cloth' | 'bigPot' | 'smallPot' | 'plate' | 'bowl' | 'pan' | 'fruit' | 'spice';
+export type Kind =
+  | 'book'
+  | 'toy'
+  | 'mug'
+  | 'cushion'
+  | 'plant'
+  | 'cloth'
+  | 'bigPot'
+  | 'smallPot'
+  | 'plate'
+  | 'bowl'
+  | 'pan'
+  | 'fruit'
+  | 'spice'
+  | 'pillow'
+  | 'plush'
+  | 'garment'
+  | 'clock'
+  | 'bag';
 
 export type ShapeId =
   | 'book'
@@ -28,7 +47,16 @@ export type ShapeId =
   | 'apple'
   | 'orange'
   | 'banana'
-  | 'bottle';
+  | 'bottle'
+  | 'pillow'
+  | 'bear'
+  | 'rabbit'
+  | 'dress'
+  | 'blouse'
+  | 'jacket'
+  | 'clock'
+  | 'bag'
+  | 'hat';
 
 /** 猫が乗る家具 */
 export type Furniture =
@@ -43,7 +71,10 @@ export type Furniture =
   | 'cupboard'
   | 'stove'
   | 'fruitBasket'
-  | 'spiceRack';
+  | 'spiceRack'
+  | 'bed'
+  | 'closet'
+  | 'hooks';
 
 export interface ShapeDef {
   kind: Kind;
@@ -84,6 +115,8 @@ export interface BookshelfDef {
   board: number;
   /** 下の段から順に */
   levels: Level[];
+  /** 寝室のナイトテーブル（小さい本棚）だけ：天板に目覚まし時計を置く所の数。あると、ナイトテーブルの絵になる */
+  clockSpots?: number;
 }
 
 /** 右の壁ぞいの、マスに区切った棚（おもちゃ棚・服の棚）。マスに1個ずつ */
@@ -234,6 +267,54 @@ export interface SpiceRackDef {
   spots: number;
 }
 
+/**
+ * 寝室の左の壁ぞいのベッド。頭の板を壁（x = 0）につけて、足は +x。
+ * 頭のほうに枕を pillows か所、布団の上の足のほうにぬいぐるみを plush か所。布団は duvetX0〜length にかかる
+ */
+export interface BedDef {
+  y0: number;
+  y1: number;
+  /** 長さ（x 方向。頭の板もふくむ） */
+  length: number;
+  /** マットレスの上の面の高さ */
+  mattressZ: number;
+  /** 頭の板の厚みと高さ */
+  head: number;
+  headH: number;
+  /** 足の板の高さ */
+  footH: number;
+  /** 布団の頭のほうの端（x）。枕は頭の板〜ここに置く */
+  duvetX0: number;
+  pillows: number;
+  plush: number;
+}
+
+/**
+ * 寝室の右の壁ぞいのクローゼット（扉なし）。棒にハンガーで洋服をかける。前は +y。
+ * 洋服は棒の奥（x0 の側）から詰めてかける。かけられる数は slots
+ */
+export interface ClosetDef {
+  x0: number;
+  x1: number;
+  depth: number;
+  height: number;
+  /** 側板の厚み */
+  side: number;
+  /** 底板・天板の厚み */
+  board: number;
+  /** ハンガーをかける棒の高さ（洋服の上の端） */
+  railZ: number;
+  slots: number;
+}
+
+/** 寝室の左の壁のフック。y0〜y1 に spots か所。z はフックの高さ（かばん・帽子の上の端） */
+export interface HooksDef {
+  y0: number;
+  y1: number;
+  z: number;
+  spots: number;
+}
+
 /** 庭の木。奥の角に1本。風が吹くと、ここから落ち葉が舞い落ちる */
 export interface TreeDef {
   x: number;
@@ -296,6 +377,12 @@ export interface RoomDef {
   counter?: CounterDef;
   /** 調味料ラック（キッチンの右の壁）。調味料のびん */
   spiceRack?: SpiceRackDef;
+  /** ベッド（寝室の左の壁ぞい）。枕・ぬいぐるみ。布団をタップで整える */
+  bed?: BedDef;
+  /** クローゼット（寝室の右の壁ぞい）。洋服をハンガーにかける */
+  closet?: ClosetDef;
+  /** 壁のフック（寝室の左の壁）。かばん・帽子 */
+  hooks?: HooksDef;
   /** 外（庭）。あると、芝生・塀・家の外壁・木になる。風が吹く */
   outdoor?: OutdoorDef;
   /** 床の物とゴミがこの数以上なら、散らかっていても猫・鳥・風が来ない（ないときは src/config.ts の visit.maxMess） */
@@ -330,6 +417,8 @@ export interface Spot {
   u1: number;
   z0: number;
   z1: number;
+  /** つるす置き場（フック）。z は物の上の端（物の底は z − 物の高さ） */
+  hang?: boolean;
 }
 
 /**
@@ -375,17 +464,22 @@ export interface RoomState {
   spread?: Record<string, true>;
   /** 重ねる所（食器棚）の id → 重ねてある物の id（下から順に）。重ねる所がない部屋には無い */
   stacks?: Record<string, string[]>;
+  /** クローゼットの棒にかけてある洋服の id。0番目が奥（x0 の側）。クローゼットがない部屋には無い */
+  rail?: string[];
+  /** ベッドの布団が乱れているか（乱れていると、散らかっている数に1つ入る）。ベッドがない部屋には無い */
+  messyBed?: boolean;
 }
 
 export type Loc =
   | { at: 'shelf'; level: number; index: number }
   | { at: 'spot'; spot: string }
   | { at: 'stack'; stack: string; index: number }
+  | { at: 'rail'; index: number }
   | { at: 'floor'; pos: FloorPos }
   | { at: 'gone' };
 
 /** しまう先 */
-export type Dest = { at: 'shelf'; level: number } | { at: 'spot'; spot: string } | { at: 'stack'; stack: string };
+export type Dest = { at: 'shelf'; level: number } | { at: 'spot'; spot: string } | { at: 'stack'; stack: string } | { at: 'rail' };
 
 /** 物を描く・つかむときの置き方。(x, y, z) は底の真ん中 */
 export interface Pose {
@@ -394,7 +488,7 @@ export interface Pose {
   z: number;
   /** 'y' なら横幅が x 方向、'x' なら横幅が y 方向 */
   face: 'x' | 'y';
-  /** 寝かせている（床の上の本・クッション） */
+  /** 寝かせている（床の上の本・クッション・洋服） */
   lying: boolean;
   /** 広げてある（床の上の服） */
   spread?: boolean;
