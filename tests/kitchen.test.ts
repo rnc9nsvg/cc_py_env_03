@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
 import { checkRoom, footprints, kindName, ROOMS, spotsOf, stacksOf } from '../src/data/room';
+import { placesOnTap } from '../src/input/pointer';
 import { project } from '../src/iso/project';
 import { createRng } from '../src/lib/rng';
 import { planBird } from '../src/state/bird';
@@ -208,6 +209,29 @@ describe('重ねるしまい方（食器棚）', () => {
     const s2 = liftOut(KITCHEN, s, 'plate05');
     const [X1, Y1] = band(s2, 'plate01');
     expect(pickAt(KITCHEN, s2, X1, Y1, CONFIG.feel.pickPx, CONFIG.feel.floorFirstPx)).toBe('plate04');
+  });
+
+  it('タップ2回：お皿を選んで、もうお皿が重なっている所をタップすると、選び直しにならずに、その上に重なる', () => {
+    let s = empty();
+    s = placeOnFloor(KITCHEN, s, 'plate01', 5, 6);
+    s = placeOnFloor(KITCHEN, s, 'bowl1', 6, 7);
+    for (const id of ['plate02', 'plate03']) s = putOnStack(KITCHEN, s, id, 'stack3');
+    // 重なっているいちばん上のお皿の上の面をタップ
+    const b = boxOf(KITCHEN, s, 'plate03')!;
+    const [X, Y] = P((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, b.z1);
+    expect(pickAt(KITCHEN, s, X, Y, CONFIG.feel.pickPx, CONFIG.feel.floorFirstPx)).toBe('plate03');
+    const tp = targetAt(KITCHEN, liftOut(KITCHEN, s, 'plate01'), 'plate01', X, Y, CONFIG.feel.snapPx);
+    expect(tp).toMatchObject({ kind: 'stack', stack: 'stack3', ok: true });
+    expect(placesOnTap(tp)).toBe(true);
+    // 合わない物（お椀）を選んでいたら置かない（タップしたお皿を選び直す）
+    const tb = targetAt(KITCHEN, liftOut(KITCHEN, s, 'bowl1'), 'bowl1', X, Y, CONFIG.feel.snapPx);
+    expect(tb).toMatchObject({ kind: 'stack', ok: false, why: 'kind' });
+    expect(placesOnTap(tb)).toBe(false);
+    // いっぱいなら置かない
+    for (const id of ['plate04', 'plate05', 'plate06']) s = putOnStack(KITCHEN, s, id, 'stack3');
+    const tf = targetAt(KITCHEN, liftOut(KITCHEN, s, 'plate01'), 'plate01', X, Y, CONFIG.feel.snapPx);
+    expect(tf).toMatchObject({ kind: 'stack', ok: false, why: 'full' });
+    expect(placesOnTap(tf)).toBe(false);
   });
 
   it('重ねる所の真ん中で離すと、そこに重なる。種類がちがうと「kind」、いっぱいだと「full」（その前の床に落ちる）', () => {
