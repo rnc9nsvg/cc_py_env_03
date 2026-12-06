@@ -182,19 +182,32 @@ describe('重ねるしまい方（食器棚）', () => {
     expect(b3!.z1 - b3!.z0).toBeGreaterThan(0);
   });
 
-  it('重ねた物は、見えている所をさわると、その物をつかむ（前の面の帯の真ん中、いちばん上の物は上の面も）', () => {
+  it('重ねた所は、どの物の帯をさわっても、いちばん上の物をつかむ（途中の物は取らない）', () => {
     let s = empty();
-    const ids = ['plate01', 'plate02', 'plate03', 'plate04', 'plate05'];
-    for (const id of ids) s = putOnStack(KITCHEN, s, id, 'stack3');
-    for (const id of ids) {
-      const b = boxOf(KITCHEN, s, id)!;
-      // 前の面（x が大きい側）の、帯の真ん中
-      const [X, Y] = P(b.x1, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2);
-      expect(pickAt(KITCHEN, s, X, Y, CONFIG.feel.pickPx, CONFIG.feel.floorFirstPx), id).toBe(id);
+    const plates = ['plate01', 'plate02', 'plate03', 'plate04', 'plate05'];
+    const bowls = ['bowl1', 'bowl2', 'bowl3', 'bowl4'];
+    for (const id of plates) s = putOnStack(KITCHEN, s, id, 'stack3');
+    for (const id of bowls) s = putOnStack(KITCHEN, s, id, 'stack5');
+    // 前の面（x が大きい側）の、帯の真ん中
+    const band = (st: RoomState, id: string) => {
+      const b = boxOf(KITCHEN, st, id)!;
+      return P(b.x1, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2);
+    };
+    for (const [ids, top] of [[plates, 'plate05'], [bowls, 'bowl4']] as const) {
+      for (const id of ids) {
+        const [X, Y] = band(s, id);
+        expect(pickAt(KITCHEN, s, X, Y, CONFIG.feel.pickPx, CONFIG.feel.floorFirstPx), id).toBe(top);
+        expect(pickAt(KITCHEN, s, X, Y, 0), id).toBe(top);
+      }
     }
-    const top = boxOf(KITCHEN, s, 'plate05')!;
-    const [X, Y] = P((top.x0 + top.x1) / 2, (top.y0 + top.y1) / 2, top.z1);
+    // いちばん上の物の上の面
+    const t = boxOf(KITCHEN, s, 'plate05')!;
+    const [X, Y] = P((t.x0 + t.x1) / 2, (t.y0 + t.y1) / 2, t.z1);
     expect(pickAt(KITCHEN, s, X, Y, CONFIG.feel.pickPx)).toBe('plate05');
+    // いちばん上を取ると、その下の物がいちばん上になる
+    const s2 = liftOut(KITCHEN, s, 'plate05');
+    const [X1, Y1] = band(s2, 'plate01');
+    expect(pickAt(KITCHEN, s2, X1, Y1, CONFIG.feel.pickPx, CONFIG.feel.floorFirstPx)).toBe('plate04');
   });
 
   it('重ねる所の真ん中で離すと、そこに重なる。種類がちがうと「kind」、いっぱいだと「full」（その前の床に落ちる）', () => {

@@ -137,11 +137,18 @@ function frontHit(room: RoomDef, s: RoomState, ids: readonly string[], X: number
   return best;
 }
 
+/** 食器棚に重ねた物なら、そこのいちばん上の物（途中の物は取らない。重ねた所のどこをさわっても、いちばん上を取る） */
+function topOfStack(s: RoomState, id: string): string {
+  for (const ids of Object.values(s.stacks ?? {})) if (ids.includes(id)) return ids[ids.length - 1] ?? id;
+  return id;
+}
+
 /**
  * 画面の (X, Y) から見て、いちばん手前にある物。
  * ぴったり当たる物がなければ、箱を tol（SVG の px）だけ広げてもう一度調べる。
  * floorTol（SVG の px）を渡すと、床の物を先にする：ぴったり当たったのが棚などにしまってある物でも、
  * それより手前の床の物が floorTol の近さにあれば、床の物をつかむ（スマホで床の物から指が少しずれて、後ろの本に当たっても）
+ * 食器棚に重ねた物に当たったら、そこのいちばん上の物を返す
  */
 export function pickAt(room: RoomDef, s: RoomState, X: number, Y: number, tol: number, floorTol = 0): string | null {
   const floor = Object.keys(s.floor);
@@ -153,8 +160,9 @@ export function pickAt(room: RoomDef, s: RoomState, X: number, Y: number, tol: n
     // 棚の物の後ろ（見えない所）にある床の物は選ばない
     if (f && (!exact || f.t > exact.t)) return f.id;
   }
-  if (exact) return exact.id;
-  return frontHit(room, s, all, X, Y, tol / CONFIG.view.unitPx)?.id ?? null;
+  if (exact) return topOfStack(s, exact.id);
+  const near = frontHit(room, s, all, X, Y, tol / CONFIG.view.unitPx);
+  return near ? topOfStack(s, near.id) : null;
 }
 
 type Near = { kind: 'level'; level: number; d: number } | { kind: 'spot'; spot: Spot; d: number } | { kind: 'stack'; stack: Stack; d: number };
