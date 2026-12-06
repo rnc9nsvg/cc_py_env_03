@@ -1,6 +1,6 @@
 import './style.css';
 import { CONFIG } from './config';
-import { binName, kindName, ROOMS, spotOf } from './data/room';
+import { binName, kindName, ROOMS, spotOf, stackOf } from './data/room';
 import { installPointer } from './input/pointer';
 import { project } from './iso/project';
 import { randomSeed } from './lib/rng';
@@ -8,7 +8,7 @@ import { isSoundOn, play, setSoundOn, unlock } from './sound';
 import { birdPose } from './state/bird';
 import { catPose } from './state/cat';
 import { callNow, makeHouse, tickHome, type Home } from './state/house';
-import { floorPose, fold, insertBook, isClean, isSpread, kindOf, liftOut, locate, messCount, placeOnFloor, putInSpot, throwAway } from './state/room';
+import { floorPose, fold, insertBook, isClean, isSpread, kindOf, liftOut, locate, messCount, placeOnFloor, putInSpot, putOnStack, throwAway } from './state/room';
 import { isVisiting, type VisitConfig } from './state/visit';
 import type { Kind, Pose, RoomState, TrashKind } from './types';
 import { clampCamera, edgePush, initialCamera, panBy, viewOf, zoomAround, type Camera } from './view/camera';
@@ -110,6 +110,11 @@ const HINT: Record<Kind, string> = {
   cloth: '服：服の棚の空いているマスへ',
   bigPot: '大きい鉢：レンガの台の空いている所へ',
   smallPot: '小さい鉢：ひな壇の上の段へ',
+  plate: 'お皿：食器棚の下の2段に重ねる',
+  bowl: 'お椀：食器棚のいちばん上の段に重ねる',
+  pan: '鍋・フライパン：コンロの空いている口へ',
+  fruit: '果物：果物かごの空いている所へ',
+  spice: '調味料：調味料ラックの空いている所へ',
 };
 const TRASH_NAME: Record<TrashKind, string> = { paper: '紙くず', snack: 'お菓子の袋', twig: '小枝', leaf: '葉っぱ', fallen: '落ち葉' };
 
@@ -174,12 +179,12 @@ function floorTurn(id: string): boolean {
 
 /** しまえなかったときの、短いひとこと */
 function whyText(t: Target): string | null {
-  if ((t.kind !== 'level' && t.kind !== 'spot') || t.ok) return null;
-  if (t.why === 'full') return 'この段はいっぱい';
+  if ((t.kind !== 'level' && t.kind !== 'spot' && t.kind !== 'stack') || t.ok) return null;
+  if (t.why === 'full') return t.kind === 'stack' ? 'ここはもういっぱい' : 'この段はいっぱい';
   if (t.why === 'taken') return 'ここはもう入ってる';
   if (t.why === 'spread') return 'たたんでからしまう';
   if (t.kind === 'level') return 'ここは本の段';
-  const sp = spotOf(home.room, t.spot);
+  const sp = t.kind === 'stack' ? stackOf(home.room, t.stack) : spotOf(home.room, t.spot);
   return sp ? `ここは${kindName(home.room, sp.kind)}の場所` : null;
 }
 
@@ -208,11 +213,14 @@ function toss(id: string, from: { X: number; Y: number } | null): void {
 
 function drop(id: string, t: Target, from: { X: number; Y: number } | null): void {
   selected = null;
-  if (t.kind === 'level' || t.kind === 'spot') {
+  if (t.kind === 'level' || t.kind === 'spot' || t.kind === 'stack') {
     if (t.ok) {
-      setState(t.kind === 'level' ? insertBook(home.room, home.state, id, t.level, t.index) : putInSpot(home.room, home.state, id, t.spot));
+      if (t.kind === 'level') setState(insertBook(home.room, home.state, id, t.level, t.index));
+      else if (t.kind === 'spot') setState(putInSpot(home.room, home.state, id, t.spot));
+      else setState(putOnStack(home.room, home.state, id, t.stack));
       pop(id);
-      play('put');
+      // お皿・お椀を重ねたときは「カチャッ」
+      play(t.kind === 'stack' ? 'dish' : 'put');
       return;
     }
     // しまえない所で離したら、その前の床に落ちる（失敗っぽい音は鳴らさない。床の音だけ）

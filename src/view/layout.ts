@@ -26,6 +26,9 @@ function perchTop(room: RoomDef): number {
     room.clothShelf?.height,
     room.brickStand?.height,
     room.plantStand?.topZ,
+    room.cupboard?.height,
+    room.counter?.height,
+    room.spiceRack ? room.spiceRack.z + room.spiceRack.rows * (room.spiceRack.board + room.spiceRack.gap) + room.spiceRack.board : undefined,
   ];
   return Math.max(0, ...tops.filter((z): z is number => z !== undefined));
 }

@@ -1,6 +1,14 @@
 import { CONFIG } from '../config';
 import type { Target } from '../view/targets';
 
+/**
+ * タップ2回で、選んでいる物をそこに置くか：入る段・置き場・重ねる所・ゴミ箱をタップしたとき。
+ * そこに物があっても、選び直しにしない（段の中の本をタップしても差し込みになる。重ねたお皿をタップしても、その上に重なる）
+ */
+export function placesOnTap(t: Target): boolean {
+  return (t.kind === 'level' || t.kind === 'spot' || t.kind === 'stack' || t.kind === 'bin') && t.ok;
+}
+
 /** 操作の受け取り側（main.ts）。状態の変更と描画はそっちでやる */
 export interface PointerHost {
   enabled(): boolean;
@@ -217,8 +225,8 @@ export function installPointer(svg: SVGSVGElement, host: PointerHost): PointerCo
       return;
     }
     const t = where(e.clientX, e.clientY, false, sel).target;
-    // 入る段・置き場・ゴミ箱をタップしたら、そこに置く（段の中の本をタップしても、差し込みになる）
-    if ((t.kind === 'level' || t.kind === 'spot' || t.kind === 'bin') && t.ok) {
+    // 入る段・置き場・重ねる所・ゴミ箱をタップしたら、そこに置く
+    if (placesOnTap(t)) {
       host.drop(sel, t, null);
       return;
     }

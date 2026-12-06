@@ -1,12 +1,29 @@
 import { CONFIG } from '../config';
-import { CAT_H, itemOf, shelfCell, sillRange, spotOf, spotsOf } from '../data/room';
+import { BASKET_FLOOR, BURNER_H, CAT_H, itemOf, shapeOf, shelfCell, sillRange, spotOf, spotsOf, stacksOf } from '../data/room';
 import { project } from '../iso/project';
 import type { P3 } from '../state/cat';
-import { BOOK_INSET, boxAt, CAT_BODY, extentOf, floorPose, innerRange, insertBook, isSpread, rowSlots, trashExtent, type Box } from '../state/room';
+import { BOOK_INSET, boxAt, CAT_BODY, extentOf, floorPose, innerRange, insertBook, isSpread, rowSlots, stackIds, storedPose, trashExtent, type Box } from '../state/room';
 import { leafInAir, windStrength, type WindPlan } from '../state/wind';
-import type { BookshelfDef, BrickStandDef, MugShelfDef, PlantStandDef, Pose, RoomDef, RoomState, SofaDef, Spot, ToyShelfDef, TrashDef, WindowsillDef } from '../types';
+import type {
+  BookshelfDef,
+  BrickStandDef,
+  CounterDef,
+  CupboardDef,
+  MugShelfDef,
+  PlantStandDef,
+  Pose,
+  RoomDef,
+  RoomState,
+  SofaDef,
+  SpiceRackDef,
+  Spot,
+  Stack,
+  ToyShelfDef,
+  TrashDef,
+  WindowsillDef,
+} from '../types';
 import { FLOOR_THICK } from './layout';
-import { box, flatCircle, floorShadow, poly, rectX, rectY, shade, tube, xy } from './iso-svg';
+import { box, flatCircle, floorShadow, lines, poly, polys, rectX, rectY, shade, tube, xy, type V3 } from './iso-svg';
 import { ghostItem, itemSvg, trashSvg } from './items';
 import type { Target } from './targets';
 
@@ -83,6 +100,18 @@ const C = {
   stepTop: '#caa073',
   trunk: '#7a5638',
   bag: '#5f8f4e',
+  // キッチン
+  tile: '#efe6d4',
+  tile2: '#e3d6bd',
+  backsplash: '#f4f1ea',
+  grout: '#d6cdbb',
+  cupboard: '#c49a6c',
+  cupboardBack: '#a27a50',
+  cabinet: '#ece4d6',
+  worktop: '#a9b1b5',
+  stove: '#2f3236',
+  wicker: '#c99a5b',
+  rack: '#a8794f',
 };
 
 function settleLift(a: Anim | undefined, now: number): number {
@@ -115,14 +144,18 @@ function staticRoom(room: RoomDef): string {
   let s = '';
   s += poly([[w, 0, 0], [w, d, 0], [w, d, -FLOOR_THICK], [w, 0, -FLOOR_THICK]], C.edge1);
   s += poly([[0, d, 0], [w, d, 0], [w, d, -FLOOR_THICK], [0, d, -FLOOR_THICK]], C.edge2);
-  s += poly([[0, 0, 0], [w, 0, 0], [w, d, 0], [0, d, 0]], C.floor);
-  for (let i = 1; i < w; i++) {
-    const [x1, y1] = xy(i, 0, 0);
-    const [x2, y2] = xy(i, d, 0);
-    s += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${C.plank}" stroke-width="1.5"/>`;
+  if (room.counter) s += kitchenFloor(room);
+  else {
+    s += poly([[0, 0, 0], [w, 0, 0], [w, d, 0], [0, d, 0]], C.floor);
+    for (let i = 1; i < w; i++) {
+      const [x1, y1] = xy(i, 0, 0);
+      const [x2, y2] = xy(i, d, 0);
+      s += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${C.plank}" stroke-width="1.5"/>`;
+    }
   }
   s += rectX(0, 0, d, 0, h, C.wallL);
   s += rectY(0, 0, w, 0, h, C.wallR);
+  if (room.counter) s += backsplash(room.counter);
   s += rectX(0, 0, d, 0, 0.3, C.base);
   s += rectY(0, 0, w, 0, 0.3, shade(C.base, 0.1));
   // 窓
@@ -131,6 +164,25 @@ function staticRoom(room: RoomDef): string {
   s += rectY(0, wn.x0 + 0.15, wn.x1 - 0.15, wn.z0 + 0.15, wn.z1 - 0.15, '#bfe0ee');
   const mid = (wn.x0 + wn.x1) / 2;
   s += rectY(0, mid - 0.05, mid + 0.05, wn.z0 + 0.15, wn.z1 - 0.15, '#ffffff');
+  return s;
+}
+
+/** キッチンの床：クリーム色の市松のタイル（1マスに1枚） */
+function kitchenFloor(room: RoomDef): string {
+  const { w, d } = room.size;
+  const dark: V3[][] = [];
+  for (let i = 0; i < w; i++) for (let j = 0; j < d; j++) if ((i + j) % 2 === 1) dark.push([[i, j, 0], [i + 1, j, 0], [i + 1, j + 1, 0], [i, j + 1, 0]]);
+  return poly([[0, 0, 0], [w, 0, 0], [w, d, 0], [0, d, 0]], C.tile) + polys(dark, C.tile2);
+}
+
+/** カウンターの後ろの壁のタイル（天板から上に 1 マス。小さい四角のタイルと目地） */
+function backsplash(c: CounterDef): string {
+  const top = c.height + 1.05;
+  let s = rectY(0, c.x0, c.x1, c.height, top, C.backsplash);
+  const grid: V3[][] = [];
+  for (let z = c.height + 0.35; z < top - 0.01; z += 0.35) grid.push([[c.x0, 0, z], [c.x1, 0, z]]);
+  for (let x = c.x0 + 0.35; x < c.x1 - 0.01; x += 0.35) grid.push([[x, 0, c.height], [x, 0, top]]);
+  s += lines(grid, C.grout, 1);
   return s;
 }
 
@@ -229,7 +281,7 @@ function popTransform(pose: Pose, scale: number): string {
 }
 
 /** しまってある物 1 つ */
-function storedItem(room: RoomDef, ui: SceneUi, id: string, pose: Pose, at: 'shelf' | 'spot'): string {
+function storedItem(room: RoomDef, ui: SceneUi, id: string, pose: Pose, at: 'shelf' | 'spot' | 'stack'): string {
   const it = itemOf(room, id);
   if (!it) return '';
   const a = ui.anims.get(id);
@@ -296,6 +348,10 @@ function freeMark(room: RoomDef, sp: Spot, hot: boolean): string {
     );
   }
   if (sp.kind === 'mug') return flatCircle(sp.x, sp.y, sp.z + 0.01, room.shapes.mug.w / 2, 'none', cls);
+  // キッチン：コンロの口・果物かご・調味料ラック（丸い点線）
+  if (sp.kind === 'pan') return flatCircle(sp.x, sp.y, sp.z + 0.01, room.shapes.pot.d / 2, 'none', cls);
+  if (sp.kind === 'fruit') return flatCircle(sp.x, sp.y, sp.z + 0.01, room.shapes.apple.w / 2, 'none', cls);
+  if (sp.kind === 'spice') return flatCircle(sp.x, sp.y, sp.z + 0.01, room.shapes.bottle.w / 2, 'none', cls);
   if (sp.kind === 'plant' || sp.kind === 'bigPot' || sp.kind === 'smallPot') return flatCircle(sp.x, sp.y, sp.z + 0.01, (room.shapes[sp.kind].w / 2) * 0.8, 'none', cls);
   if (sp.kind === 'cloth') {
     const [u, v] = [room.shapes.shirt.w / 2, room.shapes.shirt.d / 2];
@@ -434,6 +490,119 @@ function plantStand(room: RoomDef, p: PlantStandDef, s: RoomState, ui: SceneUi):
   for (const sp of sorted('smallPot')) out += spotContent(room, s, ui, sp);
   out += plank(p.split, p.depth, p.lowZ);
   for (const sp of sorted('plant')) out += spotContent(room, s, ui, sp);
+  return out;
+}
+
+/**
+ * 重ねる所（食器棚）1か所。下から順に重ねた物、つまんでいる物が入るなら、いちばん上に点線の物、
+ * まだ重ねられるなら、次に乗る所に点線の丸
+ */
+function stackContent(room: RoomDef, s: RoomState, ui: SceneUi, st: Stack): string {
+  const drag = ui.drag;
+  const ids = stackIds(s, st.id).filter((id) => id !== drag?.id);
+  let out = '';
+  // 次に乗る物の底の高さ（いちばん上の物の底に、その物の重ねる高さ nest）と、いちばん上の面の高さ
+  let next = st.z;
+  let surface = st.z;
+  for (const id of ids) {
+    const pose = storedPose(room, s, id);
+    const sh = shapeOf(room, id);
+    if (!pose || !sh) continue;
+    out += storedItem(room, ui, id, pose, 'stack');
+    next = pose.z + (sh.nest ?? sh.h);
+    surface = pose.z + sh.h;
+  }
+  const hot = !!drag && drag.target.kind === 'stack' && drag.target.stack === st.id && drag.target.ok;
+  const dragged = drag ? itemOf(room, drag.id) : undefined;
+  if (ids.length < st.cap) {
+    const r = (Math.max(0.3, ...room.items.filter((it) => room.shapes[it.shape].kind === st.kind).map((it) => room.shapes[it.shape].w)) / 2) * 0.8;
+    out += flatCircle(st.x, st.y, surface + 0.01, r, 'none', `class="free${hot ? ' hot' : ''}" data-stack="${st.id}"`);
+  }
+  if (hot && dragged) out += ghostItem(room, dragged, { x: st.x, y: st.y, z: next, face: st.face, lying: false });
+  return out;
+}
+
+/** キッチンの食器棚と、その中の重ねたお皿・お椀（本棚と同じつくり。段ごとに、奥の重ねる所から） */
+function cupboard(room: RoomDef, c: CupboardDef, s: RoomState, ui: SceneUi): string {
+  let out = box(0, c.y0, 0, 0.1, c.y1 - c.y0, c.height, C.cupboardBack);
+  out += box(0, c.y0, 0, c.depth, c.side, c.height, C.cupboard);
+  const all = stacksOf(room);
+  c.levels.forEach((lv) => {
+    out += box(0, c.y0, lv.z - c.board, c.depth, c.y1 - c.y0, c.board, C.cupboard);
+    for (const st of all.filter((x) => Math.abs(x.z - lv.z) < 1e-9).sort((a, b) => a.y - b.y)) out += stackContent(room, s, ui, st);
+  });
+  out += box(0, c.y0, c.height - c.board, c.depth, c.y1 - c.y0, c.board, C.cupboard);
+  out += box(0, c.y1 - c.side, 0, c.depth, c.side, c.height, C.cupboard);
+  return out;
+}
+
+/**
+ * キッチンのカウンター。白い戸棚（戸の線とつまみ）、天板、コンロ（黒い板と口の輪、つまみ）と鍋・フライパン、
+ * 果物かご（奥と左の内側 → 果物 → 手前と右の外側）
+ */
+function counter(room: RoomDef, c: CounterDef, s: RoomState, ui: SceneUi): string {
+  const body = c.height - c.top;
+  let out = box(c.x0, 0, 0, c.x1 - c.x0, c.depth - 0.04, body, C.cabinet);
+  // 戸の線とつまみ（前の面）
+  const fy = c.depth - 0.04;
+  const doorW = (c.x1 - c.x0) / Math.max(1, Math.round((c.x1 - c.x0) / 0.95));
+  const seams: V3[][] = [];
+  const knobs: V3[][] = [];
+  for (let x = c.x0 + doorW; x < c.x1 - 0.05; x += doorW) seams.push([[x, fy + 0.002, 0.12], [x, fy + 0.002, body - 0.1]]);
+  for (let x = c.x0; x < c.x1 - 0.05; x += doorW) knobs.push([[x + doorW - 0.15, fy + 0.002, body - 0.35], [x + doorW - 0.15, fy + 0.002, body - 0.55]]);
+  out += lines(seams, shade(C.cabinet, -0.25), 1.2);
+  out += lines(knobs, '#8a8f94', 2.4);
+  out += rectY(fy, c.x0, c.x1, 0, 0.1, shade(C.cabinet, -0.3));
+  out += box(c.x0, 0, body, c.x1 - c.x0, c.depth, c.top, C.worktop);
+  // コンロ
+  const st = c.stove;
+  out += box(st.x0 + 0.05, 0.08, c.height, st.x1 - st.x0 - 0.1, c.depth - 0.16, 0.02, C.stove);
+  const burners = spotsOf(room)
+    .filter((sp) => sp.furniture === 'stove')
+    .sort((a, b) => a.x - b.x);
+  const knobRow: V3[][] = [];
+  for (const sp of burners) {
+    out += flatCircle(sp.x, sp.y, c.height + 0.021, 0.27, 'none', `stroke="#5a5e63" stroke-width="1.6"`);
+    out += flatCircle(sp.x, sp.y, c.height + 0.021, 0.1, '#4a4e53');
+    knobRow.push([[sp.x, c.depth + 0.002, body - 0.12], [sp.x, c.depth + 0.002, body - 0.13]]);
+  }
+  out += lines(knobRow, '#3d3a38', 4);
+  for (const sp of burners) out += spotContent(room, s, ui, sp);
+  // 果物かご
+  const bk = c.basket;
+  const y0 = c.depth / 2 - bk.depth / 2;
+  const y1 = c.depth / 2 + bk.depth / 2;
+  const z0 = c.height;
+  const z1 = c.height + bk.h;
+  const inner = shade(C.wicker, -0.25);
+  out += poly([[bk.x0, y0, z0 + BASKET_FLOOR], [bk.x1, y0, z0 + BASKET_FLOOR], [bk.x1, y1, z0 + BASKET_FLOOR], [bk.x0, y1, z0 + BASKET_FLOOR]], shade(C.wicker, -0.15));
+  out += rectY(y0, bk.x0, bk.x1, z0, z1, inner) + rectX(bk.x0, y0, y1, z0, z1, inner);
+  for (const sp of spotsOf(room)
+    .filter((x) => x.furniture === 'fruitBasket')
+    .sort((a, b) => a.x - b.x))
+    out += spotContent(room, s, ui, sp);
+  out += rectY(y1, bk.x0, bk.x1, z0, z1, C.wicker) + rectX(bk.x1, y0, y1, z0, z1, shade(C.wicker, -0.08));
+  // 編み目（手前の面の横の線）とふち
+  const weave: V3[][] = [];
+  for (let k = 1; k < 3; k++) weave.push([[bk.x0, y1, z0 + (bk.h * k) / 3], [bk.x1, y1, z0 + (bk.h * k) / 3]]);
+  out += lines(weave, shade(C.wicker, -0.3), 1);
+  out += lines([[[bk.x0, y0, z1], [bk.x1, y0, z1], [bk.x1, y1, z1], [bk.x0, y1, z1], [bk.x0, y0, z1]]], shade(C.wicker, 0.2), 2);
+  return out;
+}
+
+/** キッチンの壁にかけた調味料ラック（背板、段ごとに板 → びん → 手前の横の棒、いちばん上の板） */
+function spiceRack(room: RoomDef, r: SpiceRackDef, s: RoomState, ui: SceneUi): string {
+  const top = r.z + r.rows * (r.board + r.gap);
+  let out = box(r.x0, 0, r.z - 0.15, r.x1 - r.x0, 0.05, top + r.board - r.z + 0.3, shade(C.rack, -0.2));
+  const all = spotsOf(room).filter((sp) => sp.furniture === 'spiceRack');
+  for (let i = 0; i < r.rows; i++) {
+    const bz = r.z + i * (r.board + r.gap);
+    out += box(r.x0, 0.05, bz, r.x1 - r.x0, r.depth - 0.05, r.board, C.rack);
+    for (const sp of all.filter((x) => Math.abs(x.z - (bz + r.board)) < 1e-9).sort((a, b) => a.x - b.x)) out += spotContent(room, s, ui, sp);
+    // びんが落ちないための手前の横の棒
+    out += lines([[[r.x0, r.depth - 0.03, bz + r.board + 0.16], [r.x1, r.depth - 0.03, bz + r.board + 0.16]]], shade(C.rack, -0.1), 2.2);
+  }
+  out += box(r.x0, 0.05, top, r.x1 - r.x0, r.depth - 0.05, r.board, C.rack);
   return out;
 }
 
@@ -704,6 +873,13 @@ function scene(room: RoomDef, s: RoomState, ui: SceneUi): Drawable[] {
   if (br) ds.push({ box: { x0: 0, y0: br.y0, z0: 0, x1: br.depth, y1: br.y1, z1: br.height + room.shapes.bigPot.h }, layer: 0, svg: brickStand(room, br, s, ui) });
   const ps = room.plantStand;
   if (ps) ds.push({ box: { x0: ps.x0, y0: 0, z0: 0, x1: ps.x1, y1: ps.depth, z1: ps.topZ + room.shapes.smallPot.h }, layer: 0, svg: plantStand(room, ps, s, ui) });
+  // キッチン
+  const cb = room.cupboard;
+  if (cb) ds.push({ box: { x0: 0, y0: cb.y0, z0: 0, x1: cb.depth, y1: cb.y1, z1: cb.height }, layer: 0, svg: cupboard(room, cb, s, ui) });
+  const co = room.counter;
+  if (co) ds.push({ box: { x0: co.x0, y0: 0, z0: 0, x1: co.x1, y1: co.depth, z1: co.height + BURNER_H + room.shapes.pot.h }, layer: 0, svg: counter(room, co, s, ui) });
+  const sr = room.spiceRack;
+  if (sr) ds.push({ box: { x0: sr.x0, y0: 0, z0: sr.z - 0.15, x1: sr.x1, y1: sr.depth, z1: sr.z + sr.rows * (sr.board + sr.gap) + sr.board + 0.15 }, layer: 0, svg: spiceRack(room, sr, s, ui) });
   ds.push(
     { box: { x0: bin.x - bin.r, y0: bin.y - bin.r, z0: 0, x1: bin.x + bin.r, y1: bin.y + bin.r, z1: bin.h }, layer: 0, svg: binSvg(room, binHot, binWobble(ui.binBump, ui.now)) },
     ...floorItems(room, s, ui),
@@ -784,6 +960,12 @@ function sparkles(room: RoomDef, ui: SceneUi): string {
   if (br) spots.push([br.depth, (br.y0 + br.y1) / 2, br.height + 1.0]);
   const ps = room.plantStand;
   if (ps) spots.push([(ps.x0 + ps.x1) / 2, ps.depth, ps.topZ]);
+  const cb = room.cupboard;
+  if (cb) spots.push([cb.depth, cb.y0 + 0.8, cb.height * 0.8], [cb.depth, cb.y1 - 0.8, cb.height * 0.35]);
+  const co = room.counter;
+  if (co) spots.push([(co.stove.x0 + co.stove.x1) / 2, co.depth, co.height + 0.4], [(co.basket.x0 + co.basket.x1) / 2, co.depth, co.height + 0.3]);
+  const sr = room.spiceRack;
+  if (sr) spots.push([(sr.x0 + sr.x1) / 2, sr.depth, sr.z + sr.gap]);
   const k = Math.sin(Math.PI * u);
   return spots
     .map(([x, y, z], i) => {

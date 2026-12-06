@@ -1,7 +1,7 @@
 import { sillRange, spotOf } from '../data/room';
 import { randInt, shuffle } from '../lib/rng';
 import type { Dest, Furniture, RoomDef, RoomState } from '../types';
-import { canSpread, CAT_BODY, clampToFloor, floorRadius, storedPose } from './room';
+import { canSpread, CAT_BODY, clampToFloor, floorRadius, stackIds, storedPose } from './room';
 
 /** 猫のふるまい。時間（ms）と乱数は外から渡す。描画とは分けてある */
 
@@ -65,7 +65,7 @@ interface Held {
   from: Dest;
 }
 
-/** 家具ごとに、落とせる物のまとまり（本棚は段ごと、ほかは家具ごと） */
+/** 家具ごとに、落とせる物のまとまり（本棚は段ごと、ほかは家具ごと。食器棚は、重ねてある物ぜんぶで1つ） */
 function groups(room: RoomDef, s: RoomState, busyId: string | null): Map<Furniture, Held[][]> {
   const out = new Map<Furniture, Held[][]>();
   const add = (f: Furniture, g: Held[]) => {
@@ -80,6 +80,28 @@ function groups(room: RoomDef, s: RoomState, busyId: string | null): Map<Furnitu
     bySpot.set(f, [...(bySpot.get(f) ?? []), { id, from: { at: 'spot', spot } }]);
   }
   for (const [f, g] of bySpot) add(f, g);
+  // 食器棚：指でつまんでいる物がある重ねる所は、まるごと数えない（上から落とすので）
+  add(
+    'cupboard',
+    Object.entries(s.stacks ?? {})
+      .filter(([, ids]) => busyId === null || !ids.includes(busyId))
+      .flatMap(([stack, ids]) => ids.map((id) => ({ id, from: { at: 'stack', stack } as Dest }))),
+  );
+  return out;
+}
+
+/** 食器棚から落とす物を count 個選ぶ。重ねる所を1つ選んで、いちばん上の物から（上から順に落とすので、落とすときもいちばん上） */
+function stackTops(s: RoomState, g: readonly Held[], count: number, rng: () => number): Held[] {
+  const piles = new Map<string, string[]>();
+  for (const h of g) if (h.from.at === 'stack') piles.set(h.from.stack, [...stackIds(s, h.from.stack)]);
+  const out: Held[] = [];
+  while (out.length < count) {
+    const left = [...piles.entries()].filter(([, ids]) => ids.length > 0);
+    const pick = left[Math.floor(rng() * left.length)];
+    if (!pick) break;
+    const [stack, ids] = pick;
+    out.push({ id: ids.pop() as string, from: { at: 'stack', stack } });
+  }
   return out;
 }
 
@@ -134,6 +156,21 @@ function perch(room: RoomDef, f: Furniture, cx: number, cy: number): P3 {
       const p = room.plantStand!;
       return alongX(p.x0, p.x1, p.split, p.topZ);
     }
+    case 'cupboard': {
+      const c = room.cupboard!;
+      return { x: fit(c.depth / 2, 0, c.depth, B.x0, B.x1), y: fit(cy, c.y0, c.y1, B.y0, B.y1), z: c.height };
+    }
+    case 'stove':
+    case 'fruitBasket': {
+      // カウンターの天板の上（鍋や果物のそば）に乗る
+      const c = room.counter!;
+      return alongX(c.x0, c.x1, c.depth, c.height);
+    }
+    case 'spiceRack': {
+      // 調味料ラックのいちばん上の板に乗る
+      const r = room.spiceRack!;
+      return alongX(r.x0, r.x1, r.depth, r.z + r.rows * (r.board + r.gap) + r.board);
+    }
   }
 }
 
@@ -156,6 +193,14 @@ function frontOf(room: RoomDef, f: Furniture): { face: 'x' | 'y'; plane: number 
       return { face: 'x', plane: room.brickStand!.depth };
     case 'plantStand':
       return { face: 'y', plane: room.plantStand!.depth };
+    case 'cupboard':
+      return { face: 'x', plane: room.cupboard!.depth };
+    case 'stove':
+    case 'fruitBasket':
+      return { face: 'y', plane: room.counter!.depth };
+    case 'spiceRack':
+      // カウンターの上のラックから落とした物は、カウンターの前に
+      return { face: 'y', plane: Math.max(room.spiceRack!.depth, room.counter?.depth ?? 0) };
   }
 }
 
@@ -182,9 +227,8 @@ export function planMess(
     const gs = all.get(f) ?? [];
     const g = gs[Math.floor(rng() * gs.length)] ?? [];
     const count = Math.min(g.length, randInt(rng, cfg.items[0], cfg.items[1]));
-    const chosen = shuffle(rng, g)
-      .slice(0, count)
-      .map((h) => ({ ...h, pose: storedPose(room, s, h.id) }));
+    // 食器棚は、重ねてあるいちばん上から
+    const chosen = (f === 'cupboard' ? stackTops(s, g, count, rng) : shuffle(rng, g).slice(0, count)).map((h) => ({ ...h, pose: storedPose(room, s, h.id) }));
     if (chosen.length === 0) continue;
     const cx = chosen.reduce((a, c) => a + (c.pose?.x ?? 0), 0) / chosen.length;
     const cy = chosen.reduce((a, c) => a + (c.pose?.y ?? 0), 0) / chosen.length;

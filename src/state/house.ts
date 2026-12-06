@@ -1,7 +1,7 @@
 import { createRng } from '../lib/rng';
 import type { Pose, RoomDef, RoomState } from '../types';
 import { birdPose } from './bird';
-import { addTrash, initialState, locate, placeOnFloor, storedPose } from './room';
+import { addTrash, initialState, locate, placeOnFloor, stackIds, storedPose } from './room';
 import { isVisiting, visitNow, visitTick, type Visit, type VisitConfig } from './visit';
 
 /**
@@ -25,7 +25,7 @@ export interface Home {
   done: Set<string>;
 }
 
-/** 部屋ごとのシード。最初の部屋はシードそのまま（部屋が1つだったときと同じ散らかり方になる） */
+/** 部屋ごとのシード。index は部屋の seedNo（部屋を足した順）。0 の部屋（リビング）はシードそのまま（部屋が1つだったときと同じ散らかり方になる） */
 export function roomSeed(seed: number, index: number): number {
   if (index === 0) return seed;
   return ((Math.imul(seed >>> 0, 0x9e3779b1) ^ Math.imul(index, 0x85ebca6b)) >>> 0) || index;
@@ -35,9 +35,9 @@ export function makeHome(room: RoomDef, seed: number): Home {
   return { room, state: initialState(room, seed), visit: { mode: 'rest' }, rng: createRng(seed ^ 0x5bd1e995), birdVisits: 0, windVisits: 0, done: new Set() };
 }
 
-/** 家の部屋をぜんぶ作る（部屋ごとにシードをずらす） */
+/** 家の部屋をぜんぶ作る（部屋ごとに、seedNo でシードをずらす。部屋の並びを変えても、散らかり方は変わらない） */
 export function makeHouse(rooms: readonly RoomDef[], seed: number): Home[] {
-  return rooms.map((room, i) => makeHome(room, roomSeed(seed, i)));
+  return rooms.map((room) => makeHome(room, roomSeed(seed, room.seedNo)));
 }
 
 /** 猫が落とした物・鳥が置いたゴミ・風で落ちた落ち葉。from は落ちる前の置き方（見ている部屋では、落ちる動きをつける） */
@@ -62,7 +62,13 @@ export function runSteps(h: Home, now: number, busyId: string | null): Fall[] {
       if (st.at > now || h.done.has(key)) continue;
       h.done.add(key);
       const l = locate(h.state, st.id);
-      const same = st.from.at === 'shelf' ? l.at === 'shelf' && l.level === st.from.level : l.at === 'spot' && l.spot === st.from.spot;
+      // 食器棚から落とすのは、重ねてあるいちばん上の物だけ
+      const same =
+        st.from.at === 'shelf'
+          ? l.at === 'shelf' && l.level === st.from.level
+          : st.from.at === 'stack'
+            ? l.at === 'stack' && l.stack === st.from.stack && l.index === stackIds(h.state, l.stack).length - 1
+            : l.at === 'spot' && l.spot === st.from.spot;
       if (!same || busyId === st.id) continue;
       const from = storedPose(h.room, h.state, st.id);
       if (!from) continue;

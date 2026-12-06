@@ -3,7 +3,7 @@ import { extentOf, trashExtent } from '../state/room';
 import type { ItemDef, Pose, RoomDef, TrashDef } from '../types';
 import { box, circleOn, flatCircle, ghostBox, lines, pillow, plane, poly, polys, rectX, rectY, roundRect, shade, slab, tube, xy, type V3 } from './iso-svg';
 
-/** 物（本・おもちゃ・マグ・クッション・植木鉢・服・庭の大きい鉢と小さい鉢）とゴミの形を、SVG の文字列にする。形は、物の大きさの箱からはみ出さないように描く（つかむ判定は箱で計算するので） */
+/** 物（本・おもちゃ・マグ・クッション・植木鉢・服・庭の大きい鉢と小さい鉢・キッチンの食器と鍋と果物と調味料）とゴミの形を、SVG の文字列にする。形は、物の大きさの箱からはみ出さないように描く（つかむ判定は箱で計算するので） */
 
 const PAGE = '#f7f1e3';
 const PAPER = '#f6f3ec';
@@ -496,6 +496,205 @@ function socksFolded(room: RoomDef, it: ItemDef, pose: Pose): string {
   return b.svg + poly(cuff, 'rgba(255,255,255,.85)', NO_LINE) + poly(circleOn(P, r, D / 2, r * 0.7, 12), shade(it.color, -0.25), NO_LINE);
 }
 
+/** 立てた円柱の横の帯（z0〜z1。上の面は描かない）。びんのラベルなど */
+function band(x: number, y: number, z0: number, z1: number, r: number, fill: string): string {
+  const S = CONFIG.view.unitPx;
+  const [X, Y0] = xy(x, y, z0);
+  const Y1 = xy(x, y, z1)[1];
+  const rx = (r * S * 1.2247).toFixed(1);
+  const ry = (r * S * 0.7071).toFixed(1);
+  const L = (X - r * S * 1.2247).toFixed(1);
+  const R = (X + r * S * 1.2247).toFixed(1);
+  return `<path d="M${L} ${Y0}A${rx} ${ry} 0 0 0 ${R} ${Y0}L${R} ${Y1}A${rx} ${ry} 0 0 1 ${L} ${Y1}Z" fill="${fill}" ${NO_LINE}/>`;
+}
+
+/** 横に倒した向きの面（u は pose の face に合わせた横幅の向き、縦は z）。u・v は pose の真ん中からの長さ */
+function sidePlane(pose: Pose) {
+  return pose.face === 'y' ? plane([pose.x, pose.y, pose.z], [1, 0, 0], [0, 0, 1]) : plane([pose.x, pose.y, pose.z], [0, 1, 0], [0, 0, 1]);
+}
+
+/** 水平な面（高さ z）の上で、u は横幅の向き、v は奥行きの向き。pose の真ん中から */
+function flatPlane(pose: Pose, z: number) {
+  return pose.face === 'y' ? plane([pose.x, pose.y, z], [1, 0, 0], [0, 1, 0]) : plane([pose.x, pose.y, z], [0, 1, 0], [1, 0, 0]);
+}
+
+/** お皿：薄い円盤。横の帯（物の色）、ふちの色の輪、白っぽい面と、まんなかの少しくぼんだ所。重ねると、横の帯が縞になる */
+function plate(room: RoomDef, it: ItemDef, pose: Pose): string {
+  const sh = room.shapes[it.shape];
+  const r = (Math.min(sh.w, sh.d) / 2) * 0.97;
+  const { x, y, z } = pose;
+  const top = z + sh.h;
+  return (
+    tube(x, y, z, r * 0.78, r, sh.h, shade(it.color, 0.2), shade(it.color, 0.15), `stroke="${shade(it.color, -0.35)}" stroke-width=".8"`) +
+    flatCircle(x, y, top, r * 0.86, shade(it.color, 0.86), NO_LINE) +
+    flatCircle(x, y, top, r * 0.56, shade(it.color, 0.78), NO_LINE) +
+    flatCircle(x, y, top, r * 0.56, 'none', `stroke="${shade(it.color, 0.45)}" stroke-width=".9"`)
+  );
+}
+
+/** お椀：下がすぼまった器と、低い高台（こうだい）、白い内側、外側の白い線。重ねると、下のお椀のふちが帯になって見える */
+function bowl(room: RoomDef, it: ItemDef, pose: Pose): string {
+  const S = CONFIG.view.unitPx;
+  const sh = room.shapes[it.shape];
+  const r = (Math.min(sh.w, sh.d) / 2) * 0.98;
+  const { x, y, z } = pose;
+  const foot = 0.035;
+  const top = z + sh.h;
+  // 外側の白い線（器の下半分の、高さ 55% のところ）
+  const k = 0.55;
+  const rr = r * 0.52 + (r - r * 0.52) * k;
+  const [X, Y] = xy(x, y, z + foot + (sh.h - foot) * k);
+  const line = `<path d="M${(X - rr * S * 1.2247).toFixed(1)} ${Y}A${(rr * S * 1.2247).toFixed(1)} ${(rr * S * 0.7071).toFixed(1)} 0 0 0 ${(X + rr * S * 1.2247).toFixed(1)} ${Y}" fill="none" stroke="#fffaf0" stroke-width="1.3" opacity=".85"/>`;
+  return (
+    tube(x, y, z, r * 0.42, r * 0.42, foot, shade(it.color, -0.2), shade(it.color, -0.2)) +
+    tube(x, y, z + foot, r * 0.52, r, sh.h - foot, it.color, shade(it.color, 0.25), `stroke="${shade(it.color, -0.4)}" stroke-width=".8"`) +
+    line +
+    flatCircle(x, y, top, r * 0.86, '#efe7d6', NO_LINE) +
+    flatCircle(x, y, top - sh.h * 0.18, r * 0.5, '#e2d6bf', NO_LINE)
+  );
+}
+
+/** 鍋：両手鍋。胴、ふた（少し山になった形とつまみ）、左右の取っ手 */
+function cookPot(room: RoomDef, it: ItemDef, pose: Pose): string {
+  const sh = room.shapes[it.shape];
+  const r = (sh.d / 2) * 0.96;
+  const { x, y, z } = pose;
+  const bodyH = sh.h * 0.7;
+  const P = sidePlane(pose);
+  const reach = sh.w / 2 - 0.02;
+  const hz = bodyH * 0.8;
+  // 取っ手：奥の取っ手は胴より先に、手前の取っ手は胴のあとに描く（胴に隠れないように）
+  const handle = (sign: number) => lines([[P(sign * r * 0.8, hz), P(sign * reach, hz + 0.02)]], '#3d3a38', 0.07 * CONFIG.view.unitPx);
+  const lidC = '#c9ced3';
+  return (
+    handle(-1) +
+    tube(x, y, z, r * 0.97, r, bodyH, it.color, shade(it.color, 0.2), `stroke="${shade(it.color, -0.4)}" stroke-width=".8"`) +
+    handle(1) +
+    tube(x, y, z + bodyH, r * 1.02, r * 0.55, sh.h - bodyH - 0.06, lidC, shade(lidC, 0.25), `stroke="${shade(lidC, -0.45)}" stroke-width=".8"`) +
+    tube(x, y, z + sh.h - 0.06, 0.05, 0.05, 0.06, '#3d3a38', '#5a5653')
+  );
+}
+
+/** フライパン：黒い浅い丸と、内側、木の長い柄（横幅の向きの、右手前へ） */
+function pan(room: RoomDef, it: ItemDef, pose: Pose): string {
+  const sh = room.shapes[it.shape];
+  const r = (sh.d / 2) * 0.96;
+  const along = sh.w / 2;
+  // 丸の真ん中は、箱の左の端から r のところ（柄は右へ）
+  const cu = -along + r + 0.01;
+  const P = sidePlane(pose);
+  const c = P(cu, 0);
+  const bodyH = sh.h * 0.62;
+  const S = CONFIG.view.unitPx;
+  const grip = lines([[P(cu + r * 0.92, bodyH * 0.8), P(along - 0.03, sh.h - 0.03)]], '#3d3a38', 0.075 * S);
+  const wood = lines([[P(cu + r + 0.16, bodyH * 0.92 + 0.01), P(along - 0.04, sh.h - 0.035)]], '#9a6a44', 0.06 * S);
+  return (
+    tube(c[0], c[1], c[2], r * 0.86, r, bodyH, it.color, shade(it.color, 0.15), `stroke="${shade(it.color, -0.5)}" stroke-width=".8"`) +
+    flatCircle(c[0], c[1], c[2] + bodyH, r * 0.86, shade(it.color, -0.25), NO_LINE) +
+    flatCircle(c[0] - 0.05, c[1] - 0.05, c[2] + bodyH, r * 0.35, 'rgba(255,255,255,.12)', NO_LINE) +
+    grip +
+    wood
+  );
+}
+
+/** りんご：丸い実と、上のくぼみ、軸、葉っぱ、光 */
+function apple(room: RoomDef, it: ItemDef, pose: Pose): string {
+  const S = CONFIG.view.unitPx;
+  const sh = room.shapes[it.shape];
+  const r = (Math.min(sh.w, sh.d) / 2) * 0.95;
+  const R = r * S;
+  const [X, Yb] = xy(pose.x, pose.y, pose.z);
+  const cy = Yb - R * 0.98;
+  const topY = xy(pose.x, pose.y, pose.z + sh.h)[1];
+  return (
+    `<path d="M${X} ${(cy - R * 0.72).toFixed(1)}C${(X - R * 0.5).toFixed(1)} ${(cy - R * 1.05).toFixed(1)} ${(X - R * 1.12).toFixed(1)} ${(cy - R * 0.6).toFixed(1)} ${(X - R * 1.02).toFixed(1)} ${(cy + R * 0.1).toFixed(1)}C${(X - R * 0.92).toFixed(1)} ${(cy + R * 0.85).toFixed(1)} ${(X - R * 0.3).toFixed(1)} ${(cy + R * 1.02).toFixed(1)} ${X} ${(cy + R * 0.92).toFixed(1)}C${(X + R * 0.3).toFixed(1)} ${(cy + R * 1.02).toFixed(1)} ${(X + R * 0.92).toFixed(1)} ${(cy + R * 0.85).toFixed(1)} ${(X + R * 1.02).toFixed(1)} ${(cy + R * 0.1).toFixed(1)}C${(X + R * 1.12).toFixed(1)} ${(cy - R * 0.6).toFixed(1)} ${(X + R * 0.5).toFixed(1)} ${(cy - R * 1.05).toFixed(1)} ${X} ${(cy - R * 0.72).toFixed(1)}Z" fill="${it.color}"/>` +
+    `<ellipse cx="${(X - R * 0.42).toFixed(1)}" cy="${(cy - R * 0.25).toFixed(1)}" rx="${(R * 0.2).toFixed(1)}" ry="${(R * 0.32).toFixed(1)}" fill="#fff" opacity=".45" ${NO_LINE}/>` +
+    `<path d="M${X} ${(cy - R * 0.62).toFixed(1)}L${(X + R * 0.12).toFixed(1)} ${(topY + 1).toFixed(1)}" stroke="#6b4a32" stroke-width="1.8" fill="none" stroke-linecap="round"/>` +
+    `<path d="M${(X + R * 0.1).toFixed(1)} ${(cy - R * 0.8).toFixed(1)}q${(R * 0.45).toFixed(1)} ${(-R * 0.45).toFixed(1)} ${(R * 0.75).toFixed(1)} ${(-R * 0.1).toFixed(1)}q${(-R * 0.4).toFixed(1)} ${(R * 0.3).toFixed(1)} ${(-R * 0.75).toFixed(1)} ${(R * 0.1).toFixed(1)}Z" fill="#5c9a4f"/>`
+  );
+}
+
+/** みかん：少しつぶれた丸と、上の緑のへた、皮のつぶつぶ */
+function orange(room: RoomDef, it: ItemDef, pose: Pose): string {
+  const S = CONFIG.view.unitPx;
+  const sh = room.shapes[it.shape];
+  const rx = (Math.min(sh.w, sh.d) / 2) * 0.98 * S;
+  const ry = (sh.h / 2) * 0.98 * S;
+  const [X, Yb] = xy(pose.x, pose.y, pose.z);
+  const cy = Yb - ry;
+  const dots = [
+    [-0.35, -0.1],
+    [0.3, 0.2],
+    [-0.1, 0.4],
+    [0.45, -0.25],
+  ]
+    .map(([a, b]) => `<circle cx="${(X + (a as number) * rx).toFixed(1)}" cy="${(cy + (b as number) * ry).toFixed(1)}" r=".7" fill="${shade(it.color, -0.25)}" ${NO_LINE}/>`)
+    .join('');
+  return (
+    `<ellipse cx="${X}" cy="${cy.toFixed(1)}" rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}" fill="${it.color}"/>` +
+    dots +
+    `<ellipse cx="${(X - rx * 0.4).toFixed(1)}" cy="${(cy - ry * 0.35).toFixed(1)}" rx="${(rx * 0.22).toFixed(1)}" ry="${(ry * 0.2).toFixed(1)}" fill="#fff" opacity=".45" ${NO_LINE}/>` +
+    `<ellipse cx="${X}" cy="${(cy - ry * 0.78).toFixed(1)}" rx="${(rx * 0.26).toFixed(1)}" ry="${(ry * 0.16).toFixed(1)}" fill="#5c8a3f"/>`
+  );
+}
+
+/** バナナ：3本の房。横幅の向きに、両はしが少し上がった弓の形。房のもとは茶色 */
+function banana(room: RoomDef, it: ItemDef, pose: Pose): string {
+  const sh = room.shapes[it.shape];
+  const L = sh.w * 0.96;
+  const thick = sh.h / 3;
+  let s = '';
+  // 奥のバナナから描く（v が小さいほど奥）
+  const rows: [number, number][] = [
+    [-sh.d * 0.24, 0],
+    [0, thick * 0.9],
+    [sh.d * 0.24, 0],
+  ];
+  for (const [v0, z0] of rows) {
+    const n = 10;
+    const top: V3[] = [];
+    const bottom: V3[] = [];
+    const at = (zz: number) => flatPlane(pose, pose.z + z0 + zz);
+    for (let i = 0; i <= n; i++) {
+      const t = (i / n) * 2 - 1;
+      const u = (t * L) / 2;
+      // 真ん中が手前にふくらむ弓の形。太さは、はしほど細い
+      const v = v0 + 0.07 * (1 - t * t) - 0.03;
+      const w = 0.055 * (1 - 0.75 * t * t) + 0.012;
+      top.push(at(thick)(u, v - w));
+      bottom.push(at(thick)(u, v + w));
+    }
+    const face = [...top, ...bottom.reverse()];
+    const back = face.map((p) => [p[0], p[1], p[2] - thick] as V3);
+    s += slab(face, back, shade(it.color, -0.25), it.color);
+    // はしの茶色いところ
+    const tip = top[0] as V3;
+    const end = top[n] as V3;
+    s += lines([[tip, [tip[0], tip[1], tip[2] - thick * 0.6]], [end, [end[0], end[1], end[2] - thick * 0.6]]], '#6b4a32', 2.2);
+  }
+  return s;
+}
+
+/** 調味料のびん：細い胴、ラベル、肩、首、ふた（物の色） */
+function bottle(room: RoomDef, it: ItemDef, pose: Pose): string {
+  const sh = room.shapes[it.shape];
+  const r = (Math.min(sh.w, sh.d) / 2) * 0.9;
+  const { x, y, z } = pose;
+  const h = sh.h;
+  const bodyH = h * 0.6;
+  const shoulder = h * 0.14;
+  const neck = h * 0.08;
+  const glass = '#efe9dc';
+  return (
+    tube(x, y, z, r, r, bodyH, glass, glass, `stroke="${shade(glass, -0.4)}" stroke-width=".8"`) +
+    band(x, y, z + bodyH * 0.2, z + bodyH * 0.8, r, shade(it.color, 0.35)) +
+    band(x, y, z + bodyH * 0.43, z + bodyH * 0.57, r, it.color) +
+    tube(x, y, z + bodyH, r, r * 0.45, shoulder, glass, glass, `stroke="${shade(glass, -0.4)}" stroke-width=".8"`) +
+    tube(x, y, z + bodyH + shoulder, r * 0.45, r * 0.45, neck, glass, glass) +
+    tube(x, y, z + bodyH + shoulder + neck, r * 0.58, r * 0.58, h - bodyH - shoulder - neck, it.color, shade(it.color, 0.25), `stroke="${shade(it.color, -0.4)}" stroke-width=".8"`)
+  );
+}
+
 /** 物を描く。pose の (x, y, z) は底の真ん中 */
 export function itemSvg(room: RoomDef, it: ItemDef, pose: Pose): string {
   switch (it.shape) {
@@ -521,6 +720,22 @@ export function itemSvg(room: RoomDef, it: ItemDef, pose: Pose): string {
       return bigPot(room, it, pose);
     case 'smallPot':
       return smallPot(room, it, pose);
+    case 'plate':
+      return plate(room, it, pose);
+    case 'bowl':
+      return bowl(room, it, pose);
+    case 'pot':
+      return cookPot(room, it, pose);
+    case 'pan':
+      return pan(room, it, pose);
+    case 'apple':
+      return apple(room, it, pose);
+    case 'orange':
+      return orange(room, it, pose);
+    case 'banana':
+      return banana(room, it, pose);
+    case 'bottle':
+      return bottle(room, it, pose);
   }
 }
 

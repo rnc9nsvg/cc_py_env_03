@@ -126,16 +126,12 @@ h1 span,
   outline: 2px solid var(--hot);
   outline-offset: 2px;
 }
-/* 部屋ボタン：見出しの下に並べる。数は、その部屋の床に出ている物とゴミ（きれいなら ✓）。入りきらないときは横にスクロール */
+/* 部屋ボタン：見出しの下に並べる。数は、その部屋の床に出ている物とゴミ（きれいなら ✓）。入りきらないときは2段に折り返す */
 .rooms {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   padding: 6px 16px 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.rooms::-webkit-scrollbar {
-  display: none;
 }
 .room-btn {
   flex: none;

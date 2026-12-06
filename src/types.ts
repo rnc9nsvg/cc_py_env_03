@@ -3,13 +3,47 @@
  * x は右の壁ぞい（奥から右手前へ）、y は左の壁ぞい（奥から左手前へ）、z は高さ。
  */
 
-/** しまう場所の種類。plant は植木鉢（庭では中くらいの鉢）、bigPot・smallPot は庭の大きい鉢・小さい鉢 */
-export type Kind = 'book' | 'toy' | 'mug' | 'cushion' | 'plant' | 'cloth' | 'bigPot' | 'smallPot';
+/**
+ * しまう場所の種類。plant は植木鉢（庭では中くらいの鉢）、bigPot・smallPot は庭の大きい鉢・小さい鉢。
+ * plate・bowl・pan・fruit・spice はキッチン（お皿・お椀・鍋とフライパン・果物・調味料のびん）
+ */
+export type Kind = 'book' | 'toy' | 'mug' | 'cushion' | 'plant' | 'cloth' | 'bigPot' | 'smallPot' | 'plate' | 'bowl' | 'pan' | 'fruit' | 'spice';
 
-export type ShapeId = 'book' | 'ball' | 'block' | 'car' | 'mug' | 'cushion' | 'plant' | 'shirt' | 'socks' | 'bigPot' | 'smallPot';
+export type ShapeId =
+  | 'book'
+  | 'ball'
+  | 'block'
+  | 'car'
+  | 'mug'
+  | 'cushion'
+  | 'plant'
+  | 'shirt'
+  | 'socks'
+  | 'bigPot'
+  | 'smallPot'
+  | 'plate'
+  | 'bowl'
+  | 'pot'
+  | 'pan'
+  | 'apple'
+  | 'orange'
+  | 'banana'
+  | 'bottle';
 
 /** 猫が乗る家具 */
-export type Furniture = 'bookshelf' | 'toyShelf' | 'mugShelf' | 'sofa' | 'windowsill' | 'clothShelf' | 'brickStand' | 'plantStand';
+export type Furniture =
+  | 'bookshelf'
+  | 'toyShelf'
+  | 'mugShelf'
+  | 'sofa'
+  | 'windowsill'
+  | 'clothShelf'
+  | 'brickStand'
+  | 'plantStand'
+  | 'cupboard'
+  | 'stove'
+  | 'fruitBasket'
+  | 'spiceRack';
 
 export interface ShapeDef {
   kind: Kind;
@@ -21,6 +55,8 @@ export interface ShapeDef {
   h: number;
   /** 服だけ：床に広げてあるときの大きさ（w・d・h の向きは、たたんだときと同じ）。w・d・h のほうは、たたんだときの大きさ */
   spread?: { w: number; d: number; h: number };
+  /** 重ねてしまう物（お皿・お椀）だけ：重ねたとき、1つ上の物が乗る高さ（お椀は中に入るので、高さ h より小さい） */
+  nest?: number;
 }
 
 export interface ItemDef {
@@ -142,6 +178,62 @@ export interface PlantStandDef {
   topSpots: number;
 }
 
+/** 食器棚の段。kind の物（お皿かお椀）を、stacks か所に重ねる。1か所に cap 個まで */
+export interface CupboardLevel {
+  /** 段の床（棚板の上の面）の高さ */
+  z: number;
+  /** 入る高さ */
+  h: number;
+  kind: Kind;
+  stacks: number;
+  cap: number;
+}
+
+/** キッチンの左の壁ぞいの食器棚。お皿・お椀を、段の重ねる所に重ねる。前は +x */
+export interface CupboardDef {
+  y0: number;
+  y1: number;
+  depth: number;
+  height: number;
+  /** 側板の厚み */
+  side: number;
+  /** 棚板の厚み */
+  board: number;
+  /** 下の段から順に */
+  levels: CupboardLevel[];
+}
+
+/**
+ * キッチンの右の壁ぞいのカウンター。天板の上に、コンロ（口に鍋かフライパンを1つずつ）と果物かご（果物を1つずつ）。前は +y
+ */
+export interface CounterDef {
+  x0: number;
+  x1: number;
+  depth: number;
+  /** 天板の上の面の高さ */
+  height: number;
+  /** 天板の厚み */
+  top: number;
+  /** コンロ（x0〜x1 に、口を burners か所） */
+  stove: { x0: number; x1: number; burners: number };
+  /** 果物かご（x0〜x1、奥行き depth、ふちの高さ h。果物を spots か所） */
+  basket: { x0: number; x1: number; depth: number; h: number; spots: number };
+}
+
+/** キッチンの右の壁にかけた調味料ラック。rows 段、1段に spots か所。前は +y */
+export interface SpiceRackDef {
+  x0: number;
+  x1: number;
+  depth: number;
+  /** いちばん下の板の高さ */
+  z: number;
+  board: number;
+  /** 板と板のあいだ */
+  gap: number;
+  rows: number;
+  spots: number;
+}
+
 /** 庭の木。奥の角に1本。風が吹くと、ここから落ち葉が舞い落ちる */
 export interface TreeDef {
   x: number;
@@ -183,6 +275,8 @@ export interface RoomDef {
   id: string;
   /** 部屋の名前（部屋ボタンに出す） */
   name: string;
+  /** 部屋ごとにシードをずらす番号（部屋を足した順。部屋ボタンの並びを変えても、散らかり方が変わらないように）。0 の部屋はシードそのまま */
+  seedNo: number;
   size: { w: number; d: number; h: number };
   shapes: Record<ShapeId, ShapeDef>;
   bookshelf?: BookshelfDef;
@@ -196,6 +290,12 @@ export interface RoomDef {
   brickStand?: BrickStandDef;
   /** ひな壇（庭の右の壁ぞい）。中くらいの鉢と小さい鉢 */
   plantStand?: PlantStandDef;
+  /** 食器棚（キッチンの左の壁ぞい）。お皿・お椀を重ねる */
+  cupboard?: CupboardDef;
+  /** カウンター（キッチンの右の壁ぞい）。コンロ（鍋・フライパン）と果物かご */
+  counter?: CounterDef;
+  /** 調味料ラック（キッチンの右の壁）。調味料のびん */
+  spiceRack?: SpiceRackDef;
   /** 外（庭）。あると、芝生・塀・家の外壁・木になる。風が吹く */
   outdoor?: OutdoorDef;
   /** 床の物とゴミがこの数以上なら、散らかっていても猫・鳥・風が来ない（ないときは src/config.ts の visit.maxMess） */
@@ -232,6 +332,15 @@ export interface Spot {
   z1: number;
 }
 
+/**
+ * 重ねる所（食器棚）。物を下から順に重ねる。いちばん上に乗せる。data/rooms/*.json から計算して作る。
+ * (x, y, z) はいちばん下の物の底の真ん中。plane・u0〜u1・z0〜z1 は、置く判定に使う面の上の四角（Spot と同じ）
+ */
+export interface Stack extends Spot {
+  /** 重ねられる数 */
+  cap: number;
+}
+
 /** 床に置いてある物の位置（x, y は中心、z は底の高さ。ほかの物の上に積んであれば 0 より上） */
 export interface FloorPos {
   x: number;
@@ -264,16 +373,19 @@ export interface RoomState {
   trash: Record<string, TrashDef>;
   /** 床に広げてある服（たたむと消える。しまってある服はいつもたたんである）。ないときは、どれも広げていない */
   spread?: Record<string, true>;
+  /** 重ねる所（食器棚）の id → 重ねてある物の id（下から順に）。重ねる所がない部屋には無い */
+  stacks?: Record<string, string[]>;
 }
 
 export type Loc =
   | { at: 'shelf'; level: number; index: number }
   | { at: 'spot'; spot: string }
+  | { at: 'stack'; stack: string; index: number }
   | { at: 'floor'; pos: FloorPos }
   | { at: 'gone' };
 
 /** しまう先 */
-export type Dest = { at: 'shelf'; level: number } | { at: 'spot'; spot: string };
+export type Dest = { at: 'shelf'; level: number } | { at: 'spot'; spot: string } | { at: 'stack'; stack: string };
 
 /** 物を描く・つかむときの置き方。(x, y, z) は底の真ん中 */
 export interface Pose {

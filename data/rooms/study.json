@@ -1,6 +1,7 @@
 {
   "id": "study",
   "name": "書斎",
+  "seedNo": 2,
   "_comment": "部屋の定義（書斎）。物の形と大きさは data/shapes.json。長さの単位は「マス」。x は右の壁ぞい、y は左の壁ぞい、z は高さ。おもちゃ棚・服の棚はない",
   "size": {"w": 9, "d": 9, "h": 7.3},
   "bookshelf": {

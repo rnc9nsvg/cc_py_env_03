@@ -24,8 +24,8 @@ const startOf = (r: RoomDef) => {
 };
 
 describe('庭の中身', () => {
-  it('4つめの部屋。問題なく読み込めて、本棚・おもちゃ棚・マグの棚・ソファ・窓辺・服の棚はない', () => {
-    expect(ROOMS[3]).toBe(GARDEN);
+  it('5つめの部屋（いちばん右の部屋ボタン）。問題なく読み込めて、本棚・おもちゃ棚・マグの棚・ソファ・窓辺・服の棚はない', () => {
+    expect(ROOMS[4]).toBe(GARDEN);
     expect(GARDEN.name).toBe('庭');
     expect(checkRoom(GARDEN)).toEqual([]);
     for (const f of ['bookshelf', 'toyShelf', 'mugShelf', 'sofa', 'windowsill', 'clothShelf'] as const) expect(GARDEN[f]).toBeUndefined();
