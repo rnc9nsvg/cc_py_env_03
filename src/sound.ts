@@ -7,7 +7,7 @@ import { CONFIG } from './config';
  * 「音」ボタンで消せる（ブラウザに覚えておく）
  */
 
-export type SoundName = 'put' | 'floor' | 'bin' | 'drop' | 'fold';
+export type SoundName = 'put' | 'floor' | 'bin' | 'drop' | 'fold' | 'leaf';
 
 const KEY = 'katazuke.sound';
 
@@ -152,6 +152,13 @@ export function makeSound(c: BaseAudioContext, out: AudioNode, noise: AudioBuffe
       // ファサッ：布がこすれる、ゆっくり立ち上がるザッを2回（2回目は低く、短く）
       hiss('bandpass', p.freq, 0.8, p.gain, dur * 0.6, 0.03);
       hiss('bandpass', p.freq * 0.55, 0.9, p.gain * 0.7, dur * 0.45, 0.02, t + dur * 0.5);
+      break;
+    case 'leaf':
+      // カサッ：乾いた葉っぱの、短く細かいザッを3回（だんだん小さく）と、袋の底のやわらかい音
+      hiss('bandpass', p.freq, 1.6, p.gain, dur * 0.35, 0.002);
+      hiss('bandpass', p.freq * 1.3, 1.8, p.gain * 0.75, dur * 0.3, 0.002, t + dur * 0.22);
+      hiss('bandpass', p.freq * 0.85, 1.6, p.gain * 0.55, dur * 0.35, 0.002, t + dur * 0.45);
+      tone('sine', 140, 90, p.gain * 0.35, dur * 0.6);
       break;
   }
 }

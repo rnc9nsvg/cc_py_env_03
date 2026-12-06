@@ -3,9 +3,10 @@ import { CAT_H, itemOf, shelfCell, sillRange, spotOf, spotsOf } from '../data/ro
 import { project } from '../iso/project';
 import type { P3 } from '../state/cat';
 import { BOOK_INSET, boxAt, CAT_BODY, extentOf, floorPose, innerRange, insertBook, isSpread, rowSlots, trashExtent, type Box } from '../state/room';
-import type { BookshelfDef, MugShelfDef, Pose, RoomDef, RoomState, SofaDef, Spot, ToyShelfDef, TrashDef, WindowsillDef } from '../types';
+import { leafInAir, windStrength, type WindPlan } from '../state/wind';
+import type { BookshelfDef, BrickStandDef, MugShelfDef, PlantStandDef, Pose, RoomDef, RoomState, SofaDef, Spot, ToyShelfDef, TrashDef, WindowsillDef } from '../types';
 import { FLOOR_THICK } from './layout';
-import { box, flatCircle, floorShadow, poly, rectX, rectY, shade, xy } from './iso-svg';
+import { box, flatCircle, floorShadow, poly, rectX, rectY, shade, tube, xy } from './iso-svg';
 import { ghostItem, itemSvg, trashSvg } from './items';
 import type { Target } from './targets';
 
@@ -41,6 +42,8 @@ export interface SceneUi {
   tosses: readonly Toss[];
   /** 最後にゴミがゴミ箱に入った時刻（ゴミ箱をゆらす） */
   binBump: number | null;
+  /** 吹いている風（庭）。木をゆらして、舞っている落ち葉を描く */
+  wind?: WindPlan | null;
 }
 
 const C = {
@@ -64,6 +67,22 @@ const C = {
   catDark: '#e39b4c',
   bird: '#5b9bd5',
   ink: '#3d342c',
+  // 庭
+  grass: '#a3c76d',
+  grassDark: '#93b960',
+  soil: '#8a6a48',
+  soilDark: '#74583a',
+  fence: '#c09468',
+  fenceDark: '#9c7550',
+  house: '#eee3d0',
+  houseLine: '#d9ccb6',
+  footing: '#b9b1a5',
+  brick: '#b85c42',
+  brickTop: '#c9735a',
+  step: '#b8885a',
+  stepTop: '#caa073',
+  trunk: '#7a5638',
+  bag: '#5f8f4e',
 };
 
 function settleLift(a: Anim | undefined, now: number): number {
@@ -113,6 +132,93 @@ function staticRoom(room: RoomDef): string {
   const mid = (wn.x0 + wn.x1) / 2;
   s += rectY(0, mid - 0.05, mid + 0.05, wn.z0 + 0.15, wn.z1 - 0.15, '#ffffff');
   return s;
+}
+
+/** 0〜1 の、i から決まるばらつき（芝生の草の位置など。いつも同じ） */
+function hash01(i: number): number {
+  const v = Math.sin((i + 1) * 12.9898) * 43758.5453;
+  return v - Math.floor(v);
+}
+
+/**
+ * 庭の動かない所。地面は芝生（刈った筋）、左の奥は板塀、右の奥は家の外壁（下見板・土台・窓）。
+ * 手前の2面は外して描くのは部屋と同じ
+ */
+function gardenStatic(room: RoomDef): string {
+  const { w, d, h } = room.size;
+  const od = room.outdoor;
+  let s = '';
+  s += poly([[w, 0, 0], [w, d, 0], [w, d, -FLOOR_THICK], [w, 0, -FLOOR_THICK]], C.soil);
+  s += poly([[0, d, 0], [w, d, 0], [w, d, -FLOOR_THICK], [0, d, -FLOOR_THICK]], C.soilDark);
+  s += poly([[0, 0, 0], [w, 0, 0], [w, d, 0], [0, d, 0]], C.grass);
+  // 刈った筋（1マスおきに少し濃く）
+  for (let i = 0; i < w; i += 2) s += poly([[i, 0, 0], [Math.min(w, i + 1), 0, 0], [Math.min(w, i + 1), d, 0], [i, d, 0]], C.grassDark);
+  // 草（小さい V の字）
+  let tufts = '';
+  for (let i = 0; i < Math.round(w * d * 0.9); i++) {
+    const [X, Y] = xy(0.3 + hash01(i) * (w - 0.6), 0.3 + hash01(i + 500) * (d - 0.6), 0);
+    tufts += `M${(X - 2.5).toFixed(1)} ${(Y - 4).toFixed(1)}L${X} ${Y}L${(X + 2.5).toFixed(1)} ${(Y - 4.5).toFixed(1)}`;
+  }
+  s += `<path d="${tufts}" stroke="#7ea24f" stroke-width="1.1" fill="none" stroke-linecap="round"/>`;
+  // 家の外壁（右の奥）：土台、下見板の線、のき
+  s += rectY(0, 0, w, 0, h, C.house);
+  let laps = '';
+  for (let z = 0.75; z < h - 0.2; z += 0.38) {
+    const [x1, y1] = xy(0, 0, z);
+    const [x2, y2] = xy(w, 0, z);
+    laps += `M${x1} ${y1}L${x2} ${y2}`;
+  }
+  s += `<path d="${laps}" stroke="${C.houseLine}" stroke-width="1.2" fill="none"/>`;
+  s += rectY(0, 0, w, 0, 0.4, C.footing);
+  s += rectY(0, 0, w, h - 0.16, h, shade(C.house, -0.35));
+  // 窓：白い枠、ガラス、真ん中の桟、ガラスに映る光
+  const wn = room.window;
+  s += rectY(0, wn.x0, wn.x1, wn.z0, wn.z1, '#ffffff');
+  s += rectY(0, wn.x0 + 0.13, wn.x1 - 0.13, wn.z0 + 0.13, wn.z1 - 0.13, '#bfe0ee');
+  s += poly([[wn.x0 + 0.35, 0, wn.z1 - 0.2], [wn.x0 + 0.7, 0, wn.z1 - 0.2], [wn.x0 + 0.3, 0, wn.z0 + 0.4], [wn.x0 + 0.15, 0, wn.z0 + 0.4]], '#e4f3f9');
+  const mid = (wn.x0 + wn.x1) / 2;
+  s += rectY(0, mid - 0.05, mid + 0.05, wn.z0 + 0.13, wn.z1 - 0.13, '#ffffff');
+  s += rectY(0, wn.x0 - 0.08, wn.x1 + 0.08, wn.z0 - 0.1, wn.z0, shade(C.house, -0.2));
+  // 板塀（左の奥）：縦の板の継ぎ目、横木、上の笠木
+  const fh = od?.fenceH ?? 1.8;
+  s += rectX(0, 0, d, 0, fh, C.fence);
+  let seams = '';
+  for (let y = 0.45; y < d; y += 0.45) {
+    const [x1, y1] = xy(0, y, 0);
+    const [x2, y2] = xy(0, y, fh);
+    seams += `M${x1} ${y1}L${x2} ${y2}`;
+  }
+  s += `<path d="${seams}" stroke="${C.fenceDark}" stroke-width="1.1" fill="none"/>`;
+  s += rectX(0, 0, d, fh * 0.3, fh * 0.3 + 0.1, C.fenceDark);
+  s += rectX(0, 0, d, fh - 0.12, fh, shade(C.fenceDark, -0.15));
+  return s;
+}
+
+/** 庭の木。幹と、秋の色の枝葉（丸を重ねる）。風が吹くと、枝葉が幹の上を中心にゆれる */
+function treeSvg(room: RoomDef, ui: SceneUi): string {
+  const t = room.outdoor?.tree;
+  if (!t) return '';
+  const S = CONFIG.view.unitPx;
+  let s = floorShadow(t.x + 0.1, t.y + 0.1, t.r * 2.2);
+  s += tube(t.x, t.y, 0, t.r, t.r * 0.7, t.trunkH, C.trunk, shade(C.trunk, 0.15));
+  const [bx, by] = xy(t.x, t.y, t.trunkH * 0.75);
+  s += `<path d="M${bx} ${by}l${(-0.5 * S).toFixed(1)} ${(-0.7 * S).toFixed(1)}M${bx} ${(by + 6).toFixed(1)}l${(0.55 * S).toFixed(1)} ${(-0.6 * S).toFixed(1)}" stroke="${C.trunk}" stroke-width="3.2" stroke-linecap="round" fill="none"/>`;
+  const strength = ui.wind ? windStrength(ui.wind, ui.now) : 0;
+  const deg = strength * CONFIG.wind.treeSwayDeg * Math.sin(ui.now / 170);
+  const [cx, cy] = xy(t.x, t.y, t.trunkH);
+  const R = t.crown * S;
+  const colors = ['#d9792f', '#e3a33a', '#c9562e', '#e8c050', '#d8642f'];
+  let crown = '';
+  for (let i = 0; i < 9; i++) {
+    const a = (Math.PI * 2 * i) / 9 + 0.4;
+    const k = i % 3 === 0 ? 0.25 : 0.5;
+    const X = cx + Math.cos(a) * R * k * 1.1;
+    const Y = cy + Math.sin(a) * R * k * 0.75 - R * 0.1;
+    const c = colors[i % colors.length] as string;
+    crown += `<circle cx="${X.toFixed(1)}" cy="${Y.toFixed(1)}" r="${(R * (0.42 + 0.08 * hash01(i + 40))).toFixed(1)}" fill="${c}" stroke="${shade(c, -0.3)}" stroke-width="1"/>`;
+  }
+  crown += `<circle cx="${(cx - R * 0.15).toFixed(1)}" cy="${(cy - R * 0.25).toFixed(1)}" r="${(R * 0.4).toFixed(1)}" fill="${colors[3]}" stroke="${shade(colors[3] as string, -0.3)}" stroke-width="1"/>`;
+  return s + `<g class="tree"${deg ? ` transform="rotate(${deg.toFixed(2)} ${cx} ${(cy + R * 0.6).toFixed(1)})"` : ''}>${crown}</g>`;
 }
 
 /** ポンと弾んでふくらんでいるときの transform（底の真ん中を中心に）。ふくらんでいなければ空 */
@@ -190,7 +296,7 @@ function freeMark(room: RoomDef, sp: Spot, hot: boolean): string {
     );
   }
   if (sp.kind === 'mug') return flatCircle(sp.x, sp.y, sp.z + 0.01, room.shapes.mug.w / 2, 'none', cls);
-  if (sp.kind === 'plant') return flatCircle(sp.x, sp.y, sp.z + 0.01, (room.shapes.plant.w / 2) * 0.8, 'none', cls);
+  if (sp.kind === 'plant' || sp.kind === 'bigPot' || sp.kind === 'smallPot') return flatCircle(sp.x, sp.y, sp.z + 0.01, (room.shapes[sp.kind].w / 2) * 0.8, 'none', cls);
   if (sp.kind === 'cloth') {
     const [u, v] = [room.shapes.shirt.w / 2, room.shapes.shirt.d / 2];
     return poly(
@@ -284,6 +390,53 @@ function windowsill(room: RoomDef, ws: WindowsillDef, s: RoomState, ui: SceneUi)
   return out;
 }
 
+/** 庭の左の塀ぞいの、レンガの台と、その上の大きい鉢（奥から） */
+function brickStand(room: RoomDef, b: BrickStandDef, s: RoomState, ui: SceneUi): string {
+  let out = box(0, b.y0, 0, b.depth, b.y1 - b.y0, b.height, C.brick);
+  // 前の面のレンガの目地（横1本と、互い違いの縦）
+  const [x1, y1] = xy(b.depth, b.y0, b.height / 2);
+  const [x2, y2] = xy(b.depth, b.y1, b.height / 2);
+  let joints = `M${x1} ${y1}L${x2} ${y2}`;
+  for (let y = b.y0 + 0.4, i = 0; y < b.y1 - 0.1; y += 0.4, i++) {
+    const [a1, a2] = i % 2 === 0 ? [0, b.height / 2] : [b.height / 2, b.height];
+    const [p1, q1] = xy(b.depth, y, a1);
+    const [p2, q2] = xy(b.depth, y, a2);
+    joints += `M${p1} ${q1}L${p2} ${q2}`;
+  }
+  out += `<path d="${joints}" stroke="${shade(C.brick, 0.35)}" stroke-width="1.1" fill="none"/>`;
+  out += poly([[0, b.y0, b.height], [b.depth, b.y0, b.height], [b.depth, b.y1, b.height], [0, b.y1, b.height]], C.brickTop);
+  for (const sp of spotsOf(room)
+    .filter((x) => x.kind === 'bigPot')
+    .sort((a, c) => a.y - c.y))
+    out += spotContent(room, s, ui, sp);
+  return out;
+}
+
+/** 庭の右の壁ぞいの、2段のひな壇。奥の高い段 → 小さい鉢 → 前の低い段 → 中くらいの鉢 */
+function plantStand(room: RoomDef, p: PlantStandDef, s: RoomState, ui: SceneUi): string {
+  const plank = (y0: number, y1: number, z: number) => {
+    let o = box(p.x0, y0, 0, p.x1 - p.x0, y1 - y0, z, C.step);
+    o += poly([[p.x0, y0, z], [p.x1, y0, z], [p.x1, y1, z], [p.x0, y1, z]], C.stepTop);
+    // 前の面の板の継ぎ目
+    let seams = '';
+    for (let zz = 0.22; zz < z - 0.05; zz += 0.22) {
+      const [a1, b1] = xy(p.x0, y1, zz);
+      const [a2, b2] = xy(p.x1, y1, zz);
+      seams += `M${a1} ${b1}L${a2} ${b2}`;
+    }
+    return o + (seams ? `<path d="${seams}" stroke="${shade(C.step, -0.25)}" stroke-width="1" fill="none"/>` : '');
+  };
+  const sorted = (k: Spot['kind']) =>
+    spotsOf(room)
+      .filter((x) => x.furniture === 'plantStand' && x.kind === k)
+      .sort((a, c) => a.x - c.x);
+  let out = plank(0, p.split, p.topZ);
+  for (const sp of sorted('smallPot')) out += spotContent(room, s, ui, sp);
+  out += plank(p.split, p.depth, p.lowZ);
+  for (const sp of sorted('plant')) out += spotContent(room, s, ui, sp);
+  return out;
+}
+
 /**
  * 猫。画面の上の平らな絵で描く（左を向いた、丸い体のしま猫）。(x, y, z) は体の下の真ん中。
  * 大きさは CONFIG.cat.size（1 のときに CAT_BODY の箱に入る大きさで描いて、縮める）。
@@ -374,6 +527,40 @@ function binSvg(room: RoomDef, hot: boolean, deg: number): string {
   const H = h * S;
   // ゆれるときは、底の真ん中を軸にかたむける
   const rot = deg ? ` transform="rotate(${deg.toFixed(2)} ${X} ${Y})"` : '';
+  if (room.bin.bag) {
+    // 落ち葉の袋：自立する布の袋。折り返した口、縦のしわ、左右の持ち手、前の葉っぱのマーク、口からのぞく落ち葉
+    const line = shade(C.bag, -0.35);
+    const cuff = H * 0.16;
+    const folds = [-0.6, -0.2, 0.25, 0.62]
+      .map((k) => `M${(X + rx * k).toFixed(1)} ${(Y - H + cuff + 2).toFixed(1)}L${(X + rx * k * 0.95).toFixed(1)} ${(Y - 3).toFixed(1)}`)
+      .join('');
+    const handle = (sx: number) =>
+      `<path d="M${(X + sx * rx * 0.98).toFixed(1)} ${(Y - H + cuff * 0.9).toFixed(1)}c${(sx * 9).toFixed(1)} -2 ${(sx * 9).toFixed(1)} -16 ${(sx * 1).toFixed(1)} -16" stroke="${shade(C.bag, -0.2)}" stroke-width="3" fill="none" stroke-linecap="round"/>`;
+    const [mx, my] = [X - rx * 0.05, Y - H * 0.45];
+    const mark =
+      `<path d="M${mx} ${(my + 8).toFixed(1)}Q${(mx - 8).toFixed(1)} ${my.toFixed(1)} ${mx} ${(my - 8).toFixed(1)}Q${(mx + 8).toFixed(1)} ${my.toFixed(1)} ${mx} ${(my + 8).toFixed(1)}Z" fill="#e9f1df" opacity=".9"/>` +
+      `<path d="M${mx} ${(my + 10).toFixed(1)}L${mx} ${(my - 5).toFixed(1)}" stroke="${C.bag}" stroke-width="1.2"/>`;
+    const peek = ['#e3922f', '#d8642f', '#e8b83a', '#b8442e', '#e3922f']
+      .map((c, i) => {
+        const px = X + rx * (-0.55 + i * 0.27);
+        const py = Y - H - ry * (i % 2 === 0 ? 0.15 : 0.45) - 2;
+        return `<ellipse cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" rx="5.5" ry="3" fill="${c}" stroke="${shade(c, -0.35)}" stroke-width=".8" transform="rotate(${(i * 37) % 70 - 35} ${px.toFixed(1)} ${py.toFixed(1)})"/>`;
+      })
+      .join('');
+    return (
+      `<g class="bin bag${hot ? ' hot' : ''}"${rot}>` +
+      handle(-1) +
+      handle(1) +
+      `<path d="M${X - rx} ${Y - H}L${X - rx} ${Y}A${rx} ${ry} 0 0 0 ${X + rx} ${Y}L${X + rx} ${Y - H}Z" fill="${C.bag}" stroke="${line}" stroke-width="1"/>` +
+      `<path d="${folds}" stroke="${shade(C.bag, -0.15)}" stroke-width="1.3" fill="none" stroke-linecap="round"/>` +
+      `<path d="M${X - rx} ${Y - H}L${X - rx} ${Y - H + cuff}A${rx} ${ry} 0 0 0 ${X + rx} ${Y - H + cuff}L${X + rx} ${Y - H}Z" fill="${shade(C.bag, 0.18)}" stroke="${line}" stroke-width="1"/>` +
+      mark +
+      `<ellipse class="rim" cx="${X}" cy="${Y - H}" rx="${rx}" ry="${ry}" fill="${shade(C.bag, 0.3)}" stroke="${line}" stroke-width="1"/>` +
+      `<ellipse cx="${X}" cy="${Y - H}" rx="${rx * 0.86}" ry="${ry * 0.8}" fill="#6a4a2e"/>` +
+      peek +
+      '</g>'
+    );
+  }
   return (
     `<g class="bin${hot ? ' hot' : ''}"${rot}>` +
     `<rect x="${X - rx}" y="${Y - H}" width="${rx * 2}" height="${H}" fill="${C.bin}"/>` +
@@ -513,6 +700,10 @@ function scene(room: RoomDef, s: RoomState, ui: SceneUi): Drawable[] {
   if (t) ds.push({ box: { x0: t.x0, y0: 0, z0: 0, x1: t.x1, y1: t.depth, z1: t.height }, layer: 0, svg: cubby(room, s, ui, t, 'toy', C.toy, C.toyBack) });
   if (m) ds.push({ box: { x0: m.x0, y0: 0, z0: m.z - 0.15, x1: m.x1, y1: m.depth, z1: m.z + m.board * 2 + m.gap + 0.15 }, layer: 0, svg: mugShelf(room, m, s, ui) });
   if (f) ds.push({ box: { x0: 0, y0: f.y0, z0: 0, x1: f.depth, y1: f.y1, z1: f.backH }, layer: 0, svg: sofa(room, f, s, ui) });
+  const br = room.brickStand;
+  if (br) ds.push({ box: { x0: 0, y0: br.y0, z0: 0, x1: br.depth, y1: br.y1, z1: br.height + room.shapes.bigPot.h }, layer: 0, svg: brickStand(room, br, s, ui) });
+  const ps = room.plantStand;
+  if (ps) ds.push({ box: { x0: ps.x0, y0: 0, z0: 0, x1: ps.x1, y1: ps.depth, z1: ps.topZ + room.shapes.smallPot.h }, layer: 0, svg: plantStand(room, ps, s, ui) });
   ds.push(
     { box: { x0: bin.x - bin.r, y0: bin.y - bin.r, z0: 0, x1: bin.x + bin.r, y1: bin.y + bin.r, z1: bin.h }, layer: 0, svg: binSvg(room, binHot, binWobble(ui.binBump, ui.now)) },
     ...floorItems(room, s, ui),
@@ -535,9 +726,16 @@ function shadows(room: RoomDef, ui: SceneUi): string {
   return out;
 }
 
-/** 「ちょい」「ちゅん」。ほかの物に隠れないように、いちばん上に描く */
-function labels(ui: SceneUi): string {
+/** 「ちょい」「ちゅん」「ひゅう」。ほかの物に隠れないように、いちばん上に描く */
+function labels(room: RoomDef, ui: SceneUi): string {
   let out = '';
+  const t = room.outdoor?.tree;
+  if (ui.wind && t && ui.now >= ui.wind.start && ui.now < ui.wind.start + 1100) {
+    // 木の枝葉の右（家の外壁の上）に出す。枝葉の上だと、色が近くて読みにくいので
+    const [cx, cy] = xy(t.x, t.y, t.trunkH);
+    const R = t.crown * CONFIG.view.unitPx;
+    out += `<text x="${(cx + R * 1.3).toFixed(1)}" y="${(cy - R * 0.55).toFixed(1)}" class="chui" text-anchor="start">ひゅう</text>`;
+  }
   if (ui.cat.paw) {
     const [tx, ty] = xy(ui.cat.x, ui.cat.y, ui.cat.z + CAT_H + 0.6);
     out += `<text x="${tx}" y="${ty}" class="chui" text-anchor="middle">ちょい</text>`;
@@ -582,6 +780,10 @@ function sparkles(room: RoomDef, ui: SceneUi): string {
   if (f) spots.push([f.depth, (f.y0 + f.y1) / 2, f.backH]);
   spots.push([(room.window.x0 + room.window.x1) / 2, ws?.depth ?? 0.1, room.window.z0 + 0.5]);
   if (cs) spots.push([(cs.x0 + cs.x1) / 2, cs.depth, cs.height * 0.7]);
+  const br = room.brickStand;
+  if (br) spots.push([br.depth, (br.y0 + br.y1) / 2, br.height + 1.0]);
+  const ps = room.plantStand;
+  if (ps) spots.push([(ps.x0 + ps.x1) / 2, ps.depth, ps.topZ]);
   const k = Math.sin(Math.PI * u);
   return spots
     .map(([x, y, z], i) => {
@@ -590,6 +792,32 @@ function sparkles(room: RoomDef, ui: SceneUi): string {
       return `<path class="spark" d="M${X} ${Y - r} L${X + r * 0.3} ${Y - r * 0.3} L${X + r} ${Y} L${X + r * 0.3} ${Y + r * 0.3} L${X} ${Y + r} L${X - r * 0.3} ${Y + r * 0.3} L${X - r} ${Y} L${X - r * 0.3} ${Y - r * 0.3} Z"/>`;
     })
     .join('');
+}
+
+/** 風（庭）：流れていく風の線と、枝から離れて舞っている落ち葉。舞っている物はほかの物より上にあるので、上に描く */
+function windSvg(room: RoomDef, ui: SceneUi): string {
+  const plan = ui.wind;
+  if (!plan) return '';
+  const strength = windStrength(plan, ui.now);
+  let out = '';
+  if (strength > 0) {
+    const S = CONFIG.view.unitPx;
+    const { w, d } = room.size;
+    let lines = '';
+    for (let i = 0; i < 4; i++) {
+      // 左の奥から右の手前へ流れる。1本ずつずらす
+      const u = ((ui.now - plan.start) / 1600 + i * 0.27) % 1;
+      const [X, Y] = xy(w * (0.15 + u * 0.7), d * (0.25 + 0.15 * i), 1.4 + 0.5 * (i % 2));
+      const L = (0.9 + 0.3 * (i % 2)) * S;
+      lines += `M${(X - L).toFixed(1)} ${Y}q${(L * 0.5).toFixed(1)} -8 ${L.toFixed(1)} 0t${L.toFixed(1)} 0`;
+    }
+    out += `<path class="wind" d="${lines}" stroke="#ffffff" stroke-width="2.2" fill="none" stroke-linecap="round" opacity="${(0.75 * strength).toFixed(2)}"/>`;
+  }
+  for (const st of plan.steps) {
+    const p = leafInAir(st, ui.now, CONFIG.wind.sway);
+    if (p) out += `<g class="airleaf">${trashSvg(st.trash, p.x, p.y, p.z, st.to.turn, p.flip)}</g>`;
+  }
+  return out;
 }
 
 /**
@@ -617,12 +845,13 @@ function tossSvg(room: RoomDef, ui: SceneUi): string {
 
 export function renderScene(room: RoomDef, s: RoomState, ui: SceneUi): string {
   return (
-    `<g class="static">${staticRoom(room)}${shadows(room, ui)}</g>` +
+    `<g class="static">${room.outdoor ? gardenStatic(room) + treeSvg(room, ui) : staticRoom(room)}${shadows(room, ui)}</g>` +
     sortDrawables(scene(room, s, ui))
       .map((d) => d.svg)
       .join('') +
+    windSvg(room, ui) +
     sparkles(room, ui) +
-    labels(ui) +
+    labels(room, ui) +
     tossSvg(room, ui) +
     dragSvg(room, s, ui)
   );

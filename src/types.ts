@@ -3,10 +3,13 @@
  * x は右の壁ぞい（奥から右手前へ）、y は左の壁ぞい（奥から左手前へ）、z は高さ。
  */
 
-/** しまう場所の種類 */
-export type Kind = 'book' | 'toy' | 'mug' | 'cushion' | 'plant' | 'cloth';
+/** しまう場所の種類。plant は植木鉢（庭では中くらいの鉢）、bigPot・smallPot は庭の大きい鉢・小さい鉢 */
+export type Kind = 'book' | 'toy' | 'mug' | 'cushion' | 'plant' | 'cloth' | 'bigPot' | 'smallPot';
 
-export type ShapeId = 'book' | 'ball' | 'block' | 'car' | 'mug' | 'cushion' | 'plant' | 'shirt' | 'socks';
+export type ShapeId = 'book' | 'ball' | 'block' | 'car' | 'mug' | 'cushion' | 'plant' | 'shirt' | 'socks' | 'bigPot' | 'smallPot';
+
+/** 猫が乗る家具 */
+export type Furniture = 'bookshelf' | 'toyShelf' | 'mugShelf' | 'sofa' | 'windowsill' | 'clothShelf' | 'brickStand' | 'plantStand';
 
 export interface ShapeDef {
   kind: Kind;
@@ -99,11 +102,65 @@ export interface WindowsillDef {
   spots: number;
 }
 
+/** ゴミ箱（庭では落ち葉の袋）。落ち葉・小枝・葉っぱも、ここに捨てる */
 export interface BinDef {
   x: number;
   y: number;
   r: number;
   h: number;
+  /** 落ち葉の袋（庭）。袋の絵になって、名前も「落ち葉の袋」になる */
+  bag?: boolean;
+}
+
+/** 庭の左の塀ぞいの、レンガの台。大きい鉢を1か所に1つずつ。前は +x */
+export interface BrickStandDef {
+  y0: number;
+  y1: number;
+  depth: number;
+  /** 上の面の高さ */
+  height: number;
+  spots: number;
+}
+
+/**
+ * 庭の右の壁（家の外壁）ぞいの、2段のひな壇。前（手前）の低い段に中くらいの鉢、奥の高い段に小さい鉢。前は +y
+ */
+export interface PlantStandDef {
+  x0: number;
+  x1: number;
+  /** 前の段の手前の端（壁から） */
+  depth: number;
+  /** 奥の段の手前の端（壁から）。前の段は split〜depth */
+  split: number;
+  /** 前の段の上の面の高さ */
+  lowZ: number;
+  /** 奥の段の上の面の高さ */
+  topZ: number;
+  /** 前の段の置き場の数（中くらいの鉢） */
+  lowSpots: number;
+  /** 奥の段の置き場の数（小さい鉢） */
+  topSpots: number;
+}
+
+/** 庭の木。奥の角に1本。風が吹くと、ここから落ち葉が舞い落ちる */
+export interface TreeDef {
+  x: number;
+  y: number;
+  /** 幹の太さ（半径） */
+  r: number;
+  /** 幹の高さ（枝葉の真ん中の高さ） */
+  trunkH: number;
+  /** 枝葉の広がり（半径） */
+  crown: number;
+}
+
+/** 外（庭）の部屋。あると、床は芝生、左の奥は塀、右の奥は家の外壁（窓）になり、木が立つ */
+export interface OutdoorDef {
+  /** 左の塀の高さ */
+  fenceH: number;
+  tree: TreeDef;
+  /** 鳥が出入りする所（塀の上の空） */
+  birdGate: { x: number; y: number; z: number };
 }
 
 /** 部屋を開いたときの散らかり方（山の積み方）のうち、部屋ごとに変えられるもの。ないものは src/config.ts の pile */
@@ -113,6 +170,8 @@ export interface PileOverride {
   radius?: number;
   maxHeight?: number;
   gap?: number;
+  /** ゴミの種類の割合（庭は落ち葉だけ） */
+  trashMix?: Partial<Record<TrashKind, number>>;
 }
 
 /**
@@ -133,23 +192,33 @@ export interface RoomDef {
   windowsill?: WindowsillDef;
   /** 服の棚（右の壁ぞいの床）。たたんだ服をマスに1つずつ。形はおもちゃ棚と同じ */
   clothShelf?: ToyShelfDef;
+  /** レンガの台（庭の左の塀ぞい）。大きい鉢 */
+  brickStand?: BrickStandDef;
+  /** ひな壇（庭の右の壁ぞい）。中くらいの鉢と小さい鉢 */
+  plantStand?: PlantStandDef;
+  /** 外（庭）。あると、芝生・塀・家の外壁・木になる。風が吹く */
+  outdoor?: OutdoorDef;
+  /** 床の物とゴミがこの数以上なら、散らかっていても猫・鳥・風が来ない（ないときは src/config.ts の visit.maxMess） */
+  maxMess?: number;
   bin: BinDef;
   window: { x0: number; x1: number; z0: number; z1: number };
   catRest: { x: number; y: number };
-  /** 部屋を開いたときに床に散らかっている数 */
-  start: Record<Kind | 'trash', number>;
+  /** 部屋を開いたときに床に散らかっている数（書いていない種類は 0） */
+  start: Partial<Record<Kind, number>> & { trash: number };
   /** 部屋を開いたときの山の積み方（ないものは src/config.ts の pile） */
   pile?: PileOverride;
   items: ItemDef[];
 }
 
 /**
- * 決まった置き場（おもちゃ棚のマス・マグの棚・ソファの席・窓辺・服の棚のマス）。data/rooms/*.json から計算して作る。
+ * 決まった置き場（おもちゃ棚のマス・マグの棚・ソファの席・窓辺・服の棚のマス・レンガの台・ひな壇）。data/rooms/*.json から計算して作る。
  * 物は (x, y, z) を底の真ん中にして置く。
  */
 export interface Spot {
   id: string;
   kind: Exclude<Kind, 'book'>;
+  /** どの家具の置き場か（猫が乗る家具） */
+  furniture: Furniture;
   /** 前の向き。'y' は右の壁ぞいの家具（前が +y）、'x' は左の壁ぞい（前が +x） */
   face: 'x' | 'y';
   x: number;
@@ -172,8 +241,8 @@ export interface FloorPos {
   turn: boolean;
 }
 
-/** ゴミの種類。紙くず・お菓子の袋は最初から床にある。小枝・葉っぱは鳥が持ってくる */
-export type TrashKind = 'paper' | 'snack' | 'twig' | 'leaf';
+/** ゴミの種類。紙くず・お菓子の袋は最初から床にある。小枝・葉っぱは鳥が持ってくる。落ち葉は庭（最初から・風で木から落ちる） */
+export type TrashKind = 'paper' | 'snack' | 'twig' | 'leaf' | 'fallen';
 
 export interface TrashDef {
   id: string;

@@ -24,6 +24,8 @@ function perchTop(room: RoomDef): number {
     room.sofa?.backH,
     room.windowsill ? room.window.z0 : undefined,
     room.clothShelf?.height,
+    room.brickStand?.height,
+    room.plantStand?.topZ,
   ];
   return Math.max(0, ...tops.filter((z): z is number => z !== undefined));
 }
@@ -34,7 +36,9 @@ function perchTop(room: RoomDef): number {
  */
 export function roomViewBox(room: RoomDef): ViewBox {
   const { w, d, h } = room.size;
-  const top = Math.max(h, perchTop(room) + CAT_HEADROOM);
+  // 庭は、木のてっぺん（枝葉の上の端）も入るように
+  const tree = room.outdoor?.tree;
+  const top = Math.max(h, perchTop(room) + CAT_HEADROOM, tree ? tree.trunkH + tree.crown * 0.9 : 0);
   const corners = [
     project(0, 0, top),
     project(w, 0, h),

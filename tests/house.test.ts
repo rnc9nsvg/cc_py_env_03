@@ -3,10 +3,10 @@ import { CONFIG } from '../src/config';
 import { LIVING, ROOMS } from '../src/data/room';
 import { callNow, makeHome, makeHouse, roomSeed, runSteps, tickHome, type Home } from '../src/state/house';
 import { initialState, locate, messCount } from '../src/state/room';
-import type { VisitConfig } from '../src/state/visit';
+import { maxMessOf, type VisitConfig } from '../src/state/visit';
 import { cleanRoom } from './helpers';
 
-const cfg: VisitConfig = { ...CONFIG.visit, cat: CONFIG.cat, bird: CONFIG.bird };
+const cfg: VisitConfig = { ...CONFIG.visit, cat: CONFIG.cat, bird: CONFIG.bird, wind: CONFIG.wind };
 
 /** 家の時間を、ms ごとに end まで進める（どの部屋も見ていない扱い） */
 function run(homes: Home[], from: number, end: number, step = 50): void {
@@ -21,7 +21,7 @@ describe('家（部屋ごとの状態と、猫か鳥）', () => {
     expect(roomSeed(42, 1)).toBe(roomSeed(42, 1));
     const homes = makeHouse(ROOMS, 42);
     expect(homes[0]!.state).toEqual(initialState(LIVING, 42));
-    expect(homes.map((h) => h.room.id)).toEqual(['living', 'kids', 'study']);
+    expect(homes.map((h) => h.room.id)).toEqual(['living', 'kids', 'study', 'garden']);
   });
 
   it('同じシードなら、時間を進めたあとも同じ', () => {
@@ -39,8 +39,8 @@ describe('家（部屋ごとの状態と、猫か鳥）', () => {
   });
 
   it('放っておいても、床の物とゴミが上限をこえてどんどん増えることはない（上限以上なら来ない）', () => {
-    // 1回で増えるのは、猫なら家具の数×落とす数まで、鳥なら置く数まで
-    const most = Math.max(CONFIG.cat.stops[1] * CONFIG.cat.items[1], CONFIG.bird.trash[1]);
+    // 1回で増えるのは、猫なら家具の数×落とす数まで、鳥なら置く数まで、風なら落ち葉の数まで。上限は部屋ごと（庭は 30、ほかは 20）
+    const most = Math.max(CONFIG.cat.stops[1] * CONFIG.cat.items[1], CONFIG.bird.trash[1], CONFIG.wind.leaves[1]);
     for (const seed of [1, 2, 3]) {
       const homes = ROOMS.slice(1).map((r, i) => makeHome(r, roomSeed(seed, i + 1)));
       let visits = 0;
@@ -48,8 +48,8 @@ describe('家（部屋ごとの状態と、猫か鳥）', () => {
         for (const h of homes) {
           const was = h.visit.mode;
           tickHome(h, t, cfg, null);
-          if (was !== h.visit.mode && (h.visit.mode === 'cat' || h.visit.mode === 'bird')) visits++;
-          expect(messCount(h.state)).toBeLessThan(cfg.maxMess + most);
+          if (was !== h.visit.mode && (h.visit.mode === 'cat' || h.visit.mode === 'bird' || h.visit.mode === 'wind')) visits++;
+          expect(messCount(h.state), h.room.id).toBeLessThan(maxMessOf(h.room, cfg) + most);
         }
       }
       expect(visits).toBeGreaterThan(0);
