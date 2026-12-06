@@ -5,7 +5,7 @@ import { addTrash, initialState, locate, placeOnFloor, storedPose } from './room
 import { isVisiting, visitNow, visitTick, type Visit, type VisitConfig } from './visit';
 
 /**
- * 家全体。部屋ごとに、状態と、猫か鳥が来るのを持つ。
+ * 家全体。部屋ごとに、状態と、猫か鳥（庭は風も）が来るのを持つ。
  * 見ていない部屋にも同じように時間を進めるので、ほかの部屋を片付けている間に、その部屋も散らかっていく。
  * 描画・音とは分けてある（見ている部屋の動きと音は main.ts でつける）
  */
@@ -19,6 +19,8 @@ export interface Home {
   rng: () => number;
   /** 鳥が来た回数（鳥が置くゴミの id に使う） */
   birdVisits: number;
+  /** 風が吹いた回数（風で落ちる落ち葉の id に使う） */
+  windVisits: number;
   /** 猫と鳥の計画のうち、済んだ手順（同じ手順を2回やらないように。来るのが終わったら空にする） */
   done: Set<string>;
 }
@@ -30,7 +32,7 @@ export function roomSeed(seed: number, index: number): number {
 }
 
 export function makeHome(room: RoomDef, seed: number): Home {
-  return { room, state: initialState(room, seed), visit: { mode: 'rest' }, rng: createRng(seed ^ 0x5bd1e995), birdVisits: 0, done: new Set() };
+  return { room, state: initialState(room, seed), visit: { mode: 'rest' }, rng: createRng(seed ^ 0x5bd1e995), birdVisits: 0, windVisits: 0, done: new Set() };
 }
 
 /** 家の部屋をぜんぶ作る（部屋ごとにシードをずらす） */
@@ -38,10 +40,12 @@ export function makeHouse(rooms: readonly RoomDef[], seed: number): Home[] {
   return rooms.map((room, i) => makeHome(room, roomSeed(seed, i)));
 }
 
-/** 猫が落とした物・鳥が置いたゴミ。from は落ちる前の置き方（見ている部屋では、落ちる動きをつける） */
+/** 猫が落とした物・鳥が置いたゴミ・風で落ちた落ち葉。from は落ちる前の置き方（見ている部屋では、落ちる動きをつける） */
 export interface Fall {
   id: string;
   from: Pose;
+  /** 風で舞い落ちて、いま着いた落ち葉（舞っているところは描いてあるので、着いた所で小さく落ち着くだけ。音なし） */
+  leaf?: boolean;
 }
 
 /**
@@ -78,12 +82,23 @@ export function runSteps(h: Home, now: number, busyId: string | null): Fall[] {
       falls.push({ id: st.trash.id, from: { x: b.x, y: b.y, z: b.z, face: 'y', lying: false } });
     }
   }
+  if (v.mode === 'wind') {
+    const plan = v.plan;
+    for (const st of plan.steps) {
+      const key = `wind${plan.start}:${st.trash.id}`;
+      if (st.at > now || h.done.has(key)) continue;
+      h.done.add(key);
+      h.state = addTrash(h.room, h.state, st.trash, st.to.x, st.to.y, st.to.turn);
+      falls.push({ id: st.trash.id, from: { x: st.to.x, y: st.to.y, z: 0.12, face: st.to.turn ? 'x' : 'y', lying: false }, leaf: true });
+    }
+  }
   return falls;
 }
 
 /** visitTick・visitNow の結果を部屋に当てはめる。来るのが始まった・終わったら true */
 function apply(h: Home, r: { visit: Visit; started?: Visit }): boolean {
   if (r.started?.mode === 'bird') h.birdVisits++;
+  if (r.started?.mode === 'wind') h.windVisits++;
   const changed = r.visit !== h.visit;
   if (isVisiting(h.visit) && !isVisiting(r.visit)) h.done.clear();
   h.visit = r.visit;
@@ -97,11 +112,11 @@ function apply(h: Home, r: { visit: Visit; started?: Visit }): boolean {
 export function tickHome(h: Home, now: number, cfg: VisitConfig, busyId: string | null): { falls: Fall[]; changed: boolean } {
   // 先に手順を当てはめる（しばらく時間が飛んで、来るのが終わる時刻を過ぎていても、落とす分は落とす）
   const falls = runSteps(h, now, busyId);
-  const changed = apply(h, visitTick(h.room, h.state, h.visit, now, h.rng, cfg, busyId, `bird${h.birdVisits + 1}`));
+  const changed = apply(h, visitTick(h.room, h.state, h.visit, now, h.rng, cfg, busyId, `bird${h.birdVisits + 1}`, `wind${h.windVisits + 1}`));
   return { falls, changed };
 }
 
-/** 「散らかす」ボタン：その部屋に、すぐ猫か鳥が来る（来ている間は何もしない） */
+/** 「散らかす」ボタン：その部屋に、すぐ猫か鳥（庭は風も）が来る（来ている間は何もしない） */
 export function callNow(h: Home, now: number, cfg: VisitConfig, busyId: string | null): boolean {
-  return apply(h, visitNow(h.room, h.state, h.visit, now, h.rng, cfg, busyId, `bird${h.birdVisits + 1}`));
+  return apply(h, visitNow(h.room, h.state, h.visit, now, h.rng, cfg, busyId, `bird${h.birdVisits + 1}`, `wind${h.windVisits + 1}`));
 }

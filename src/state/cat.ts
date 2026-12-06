@@ -1,6 +1,6 @@
 import { sillRange, spotOf } from '../data/room';
 import { randInt, shuffle } from '../lib/rng';
-import type { Dest, RoomDef, RoomState, Spot } from '../types';
+import type { Dest, Furniture, RoomDef, RoomState } from '../types';
 import { canSpread, CAT_BODY, clampToFloor, floorRadius, storedPose } from './room';
 
 /** 猫のふるまい。時間（ms）と乱数は外から渡す。描画とは分けてある */
@@ -23,7 +23,7 @@ export interface P3 {
   z: number;
 }
 
-export type Furniture = 'bookshelf' | 'toyShelf' | 'mugShelf' | 'sofa' | 'windowsill' | 'clothShelf';
+export type { Furniture };
 
 export interface MessStep {
   id: string;
@@ -60,8 +60,6 @@ export interface MessPlan {
 
 const JUMP_HEIGHT = 1.2;
 
-export const FURNITURE_OF: Record<Spot['kind'], Furniture> = { toy: 'toyShelf', mug: 'mugShelf', cushion: 'sofa', plant: 'windowsill', cloth: 'clothShelf' };
-
 interface Held {
   id: string;
   from: Dest;
@@ -78,7 +76,7 @@ function groups(room: RoomDef, s: RoomState, busyId: string | null): Map<Furnitu
   for (const [spot, id] of Object.entries(s.spots)) {
     const sp = spotOf(room, spot);
     if (!sp || id === busyId) continue;
-    const f = FURNITURE_OF[sp.kind];
+    const f = sp.furniture;
     bySpot.set(f, [...(bySpot.get(f) ?? []), { id, from: { at: 'spot', spot } }]);
   }
   for (const [f, g] of bySpot) add(f, g);
@@ -126,6 +124,16 @@ function perch(room: RoomDef, f: Furniture, cx: number, cy: number): P3 {
       const k = room.clothShelf!;
       return alongX(k.x0, k.x1, k.depth, k.height);
     }
+    case 'brickStand': {
+      // 大きい鉢のあいだの、レンガの台の上に乗る
+      const b = room.brickStand!;
+      return { x: fit(b.depth / 2, 0, b.depth, B.x0, B.x1), y: fit(cy, b.y0, b.y1, B.y0, B.y1), z: b.height };
+    }
+    case 'plantStand': {
+      // ひな壇の奥の高い段（小さい鉢のあいだ）に乗る
+      const p = room.plantStand!;
+      return alongX(p.x0, p.x1, p.split, p.topZ);
+    }
   }
 }
 
@@ -144,6 +152,10 @@ function frontOf(room: RoomDef, f: Furniture): { face: 'x' | 'y'; plane: number 
       return { face: 'y', plane: room.windowsill!.depth };
     case 'clothShelf':
       return { face: 'y', plane: room.clothShelf!.depth };
+    case 'brickStand':
+      return { face: 'x', plane: room.brickStand!.depth };
+    case 'plantStand':
+      return { face: 'y', plane: room.plantStand!.depth };
   }
 }
 

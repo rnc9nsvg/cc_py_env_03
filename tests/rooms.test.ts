@@ -3,7 +3,7 @@ import { CONFIG } from '../src/config';
 import { BOOK_GAP, checkRoom, footprints, innerRange, levelCapacity, ROOMS, spotsOf } from '../src/data/room';
 import { createRng } from '../src/lib/rng';
 import { planBird } from '../src/state/bird';
-import { FURNITURE_OF, planMess } from '../src/state/cat';
+import { planMess } from '../src/state/cat';
 import { clampToFloor, floorRadius, hiddenOnFloor, initialState, messCount } from '../src/state/room';
 import type { RoomDef } from '../src/types';
 import { cleanRoom } from './helpers';
@@ -19,9 +19,9 @@ const startOf = (r: RoomDef) => {
 };
 
 describe('家の部屋', () => {
-  it('リビング・子ども部屋・書斎の3つ。どれも問題なく読み込めて、id はちがう', () => {
-    expect(ROOMS.map((r) => r.id)).toEqual(['living', 'kids', 'study']);
-    expect(ROOMS.map((r) => r.name)).toEqual(['リビング', '子ども部屋', '書斎']);
+  it('リビング・子ども部屋・書斎・庭の4つ。どれも問題なく読み込めて、id はちがう', () => {
+    expect(ROOMS.map((r) => r.id)).toEqual(['living', 'kids', 'study', 'garden']);
+    expect(ROOMS.map((r) => r.name)).toEqual(['リビング', '子ども部屋', '書斎', '庭']);
     for (const r of ROOMS) expect(checkRoom(r), r.id).toEqual([]);
   });
 
@@ -115,7 +115,7 @@ describe('子ども部屋・書斎の猫と鳥', () => {
   it('猫は、その部屋にある家具にだけ乗って、その前の床に落とす', () => {
     for (const r of [KIDS, STUDY]) {
       const s = cleanRoom(3, r);
-      const has = new Set(['bookshelf', ...spotsOf(r).map((sp) => FURNITURE_OF[sp.kind])]);
+      const has = new Set(['bookshelf', ...spotsOf(r).map((sp) => sp.furniture)]);
       for (let seed = 1; seed <= 40; seed++) {
         const plan = planMess(r, s, 1000, createRng(seed), CONFIG.cat)!;
         expect(plan).not.toBeNull();

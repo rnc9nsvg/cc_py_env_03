@@ -3,7 +3,7 @@ import type { RoomDef, RoomState, TrashDef } from '../types';
 import type { P3 } from './cat';
 import { randomFloorSpot } from './room';
 
-/** 鳥のふるまい。窓から入ってきて、床の上で止まってゴミを落とし、窓から出ていく。時間（ms）と乱数は外から渡す */
+/** 鳥のふるまい。窓から（庭は塀の上の空から）入ってきて、床の上で止まってゴミを落とし、出ていく。時間（ms）と乱数は外から渡す */
 
 export interface BirdConfig {
   trash: readonly [number, number];
@@ -34,8 +34,9 @@ export interface BirdPlan {
   end: number;
 }
 
-/** 鳥が出入りする場所（窓の真ん中） */
+/** 鳥が出入りする場所（窓の真ん中。庭は塀の上の空） */
 export function windowPoint(room: RoomDef): P3 {
+  if (room.outdoor) return { ...room.outdoor.birdGate };
   const wn = room.window;
   return { x: (wn.x0 + wn.x1) / 2, y: 0.15, z: (wn.z0 + wn.z1) / 2 };
 }

@@ -173,6 +173,7 @@ const TRASH_CROSS: Record<Exclude<TrashKind, 'paper'>, [number, number]> = {
   twig: [0.13, 0.1],
   leaf: [0.36, 0.04],
   snack: [0.36, 0.1],
+  fallen: [0.5, 0.05],
 };
 
 /** ゴミの x・y・z 方向の大きさ */
@@ -392,7 +393,7 @@ export const CAT_BODY = {
 } as const;
 
 /**
- * 床の (x, y) に半径 r の物を置くと、休んでいる猫・ゴミ箱・服の棚の後ろに隠れるか（重なるときも）。
+ * 床の (x, y) に半径 r の物を置くと、休んでいる猫・ゴミ箱・服の棚（庭はレンガの台・ひな壇とその上の鉢も）の後ろに隠れるか（重なるときも）。
  * 画面の上で、物の床の範囲と猫・ゴミ箱・服の棚の絵の範囲（どれも外側の四角で見る）が重なっていて、
  * 物がそれより手前（後から描かれる側）でなければ、隠れるとみなす
  */
@@ -405,6 +406,10 @@ export function hiddenOnFloor(room: RoomDef, x: number, y: number, r: number): b
     { x0: b.x - b.r, x1: b.x + b.r, y0: b.y - b.r, y1: b.y + b.r, h: b.h },
   ];
   if (k) talls.push({ x0: k.x0, x1: k.x1, y0: 0, y1: k.depth, h: k.height });
+  const br = room.brickStand;
+  if (br) talls.push({ x0: 0, x1: br.depth, y0: br.y0, y1: br.y1, h: br.height + room.shapes.bigPot.h });
+  const ps = room.plantStand;
+  if (ps) talls.push({ x0: ps.x0, x1: ps.x1, y0: 0, y1: ps.depth, h: Math.max(ps.topZ + room.shapes.smallPot.h, ps.lowZ + room.shapes.plant.h) });
   const [x0, x1, y0, y1] = [x - r, x + r, y - r, y + r];
   return talls.some((t) => {
     if (x0 >= t.x1 || y0 >= t.y1) return false;
@@ -443,6 +448,8 @@ export function makeTrash(id: string, kind: TrashKind, rng: () => number): Trash
     snack: () => 0.24 + rng() * 0.04,
     twig: () => 0.36 + rng() * 0.08,
     leaf: () => 0.3,
+    // 庭の落ち葉は、鳥の葉っぱより大きい（スマホでもつかみやすいように）
+    fallen: () => 0.38 + rng() * 0.06,
   };
   return { id, kind, r: r[kind](), tint: rng() };
 }
@@ -477,7 +484,7 @@ export function initialState(room: RoomDef, seed: number, cfg: PileConfig = pile
 
   // 床に出す物（種類ごとに決まった数）と、ゴミ
   const out: string[] = [];
-  for (const k of KINDS) for (const it of shuffle(rng, ofKind(k)).slice(0, room.start[k])) out.push(it.id);
+  for (const k of KINDS) for (const it of shuffle(rng, ofKind(k)).slice(0, room.start[k] ?? 0)) out.push(it.id);
   const trash = { ...s.trash };
   for (let i = 0; i < room.start.trash; i++) {
     const t = makeTrash(`trash${i + 1}`, pickTrashKind(rng, cfg.trashMix), rng);

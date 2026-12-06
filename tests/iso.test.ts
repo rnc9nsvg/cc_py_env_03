@@ -267,10 +267,11 @@ describe('どこに置こうとしているか', () => {
     const who = { toy: 'ball1', mug: 'mug1', cushion: 'cushion1', plant: 'plant1', cloth: 'shirt1' } as const;
     for (const id of Object.values(who)) s = placeOnFloor(ROOM, s, id, 5, 5);
     for (const sp of spotsOf(ROOM)) {
-      const h = shapeOf(ROOM, who[sp.kind])!.h;
+      const id = who[sp.kind as keyof typeof who];
+      const h = shapeOf(ROOM, id)!.h;
       for (const dz of [0.02, h / 2]) {
         const [X, Y] = project(sp.x, sp.y, sp.z + dz);
-        expect(targetAt(ROOM, s, who[sp.kind], X, Y, 10), `${sp.id} dz=${dz}`).toMatchObject({ kind: 'spot', spot: sp.id, ok: true });
+        expect(targetAt(ROOM, s, id, X, Y, 10), `${sp.id} dz=${dz}`).toMatchObject({ kind: 'spot', spot: sp.id, ok: true });
       }
     }
   });

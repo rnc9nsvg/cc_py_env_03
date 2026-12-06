@@ -1,6 +1,6 @@
 import './style.css';
 import { CONFIG } from './config';
-import { KIND_NAME, ROOMS, spotOf } from './data/room';
+import { binName, kindName, ROOMS, spotOf } from './data/room';
 import { installPointer } from './input/pointer';
 import { project } from './iso/project';
 import { randomSeed } from './lib/rng';
@@ -26,7 +26,7 @@ const fitBtn = $<HTMLButtonElement>('#fit');
 const roomsEl = $<HTMLElement>('#rooms');
 
 // URL：?seed=数字 で同じ散らかり方、?room=部屋の id で開く部屋、?wait=秒 できれいになってから散らかしに来るまでの時間、
-// ?who=cat か bird で来る動物を決める（確かめる用）
+// ?who=cat か bird か wind で来る動物（庭は風も）を決める（確かめる用。wind は庭だけ）
 const url = new URL(window.location.href);
 const seedParam = Number(url.searchParams.get('seed'));
 const seed = Number.isInteger(seedParam) && seedParam > 0 ? seedParam : randomSeed();
@@ -39,9 +39,11 @@ const visitCfg: VisitConfig = {
   messySec: CONFIG.visit.messySec,
   maxMess: CONFIG.visit.maxMess,
   birdChance: CONFIG.visit.birdChance,
+  windChance: CONFIG.visit.windChance,
   cat: CONFIG.cat,
   bird: CONFIG.bird,
-  ...(whoParam === 'cat' || whoParam === 'bird' ? { who: whoParam } : {}),
+  wind: CONFIG.wind,
+  ...(whoParam === 'cat' || whoParam === 'bird' || whoParam === 'wind' ? { who: whoParam } : {}),
 };
 $<HTMLElement>('#seed').textContent = String(seed);
 
@@ -106,18 +108,23 @@ const HINT: Record<Kind, string> = {
   cushion: 'クッション：ソファの空いている席へ',
   plant: '植木鉢：窓辺の空いている所へ',
   cloth: '服：服の棚の空いているマスへ',
+  bigPot: '大きい鉢：レンガの台の空いている所へ',
+  smallPot: '小さい鉢：ひな壇の上の段へ',
 };
-const TRASH_NAME: Record<TrashKind, string> = { paper: '紙くず', snack: 'お菓子の袋', twig: '小枝', leaf: '葉っぱ' };
+const TRASH_NAME: Record<TrashKind, string> = { paper: '紙くず', snack: 'お菓子の袋', twig: '小枝', leaf: '葉っぱ', fallen: '落ち葉' };
 
 /** 選んでいる・つまんでいる物の説明（画面の下） */
 function renderInfo(): void {
   const id = drag?.id ?? selected;
-  let text = '物をつまんで、あるべき場所へ。ゴミはゴミ箱へ';
+  const room = home.room;
+  let text = room.bin.bag ? '鉢は大きさに合う台へ。落ち葉は落ち葉の袋へ' : '物をつまんで、あるべき場所へ。ゴミはゴミ箱へ';
   if (id) {
-    const k = kindOf(home.room, home.state, id);
+    const k = kindOf(room, home.state, id);
     const t = home.state.trash[id];
-    if (t) text = `${TRASH_NAME[t.kind]}：ゴミ箱へ`;
+    if (t) text = `${TRASH_NAME[t.kind]}：${binName(room.bin)}へ`;
     else if (k === 'cloth' && isSpread(home.state, id)) text = '服：タップしてたたんでから、服の棚へ';
+    // 庭の植木鉢は、ひな壇の下の段
+    else if (k === 'plant' && room.plantStand) text = `${kindName(room, k)}：ひな壇の下の段へ`;
     else if (k && k !== 'trash') text = HINT[k];
   }
   if (infoEl.textContent !== text) infoEl.textContent = text;
@@ -173,7 +180,7 @@ function whyText(t: Target): string | null {
   if (t.why === 'spread') return 'たたんでからしまう';
   if (t.kind === 'level') return 'ここは本の段';
   const sp = spotOf(home.room, t.spot);
-  return sp ? `ここは${KIND_NAME[sp.kind]}の場所` : null;
+  return sp ? `ここは${kindName(home.room, sp.kind)}の場所` : null;
 }
 
 /** 広げてある服をたたむ（タップしたとき）。たためたら true */
@@ -195,7 +202,8 @@ function toss(id: string, from: { X: number; Y: number } | null): void {
   if (!trash || !start) return;
   const dur = CONFIG.feel.tossMs;
   tosses.push({ trash, from: start, start: performance.now(), dur });
-  play('bin', dur / 1000);
+  // 落ち葉の袋（庭）は「カサッ」
+  play(home.room.bin.bag ? 'leaf' : 'bin', dur / 1000);
 }
 
 function drop(id: string, t: Target, from: { X: number; Y: number } | null): void {
@@ -305,10 +313,15 @@ soundBtn.addEventListener('click', () => {
 });
 renderSoundBtn();
 
-/** 見ている部屋で、猫が落とした物・鳥が置いたゴミに、落ちる動きと音をつける */
-function showFalls(falls: readonly { id: string; from: Pose }[], now: number): void {
+/** 見ている部屋で、猫が落とした物・鳥が置いたゴミに、落ちる動きと音をつける（風の落ち葉は、舞うところは描いてあるので、着いて落ち着くだけ。音なし） */
+function showFalls(falls: readonly { id: string; from: Pose; leaf?: boolean }[], now: number): void {
   for (const f of falls) {
     if (selected === f.id) selected = null;
+    if (f.leaf) {
+      anims.set(f.id, { kind: 'settle', start: now, dur: CONFIG.feel.settleMs });
+      dirty = true;
+      continue;
+    }
     anims.set(f.id, { kind: 'fall', from: f.from, start: now, dur: CONFIG.feel.fallMs });
     play('drop', CONFIG.feel.fallMs / 1000);
     dirty = true;
@@ -423,6 +436,7 @@ function frame(now: number): void {
       selected,
       cat: catPose(home.room, visit.mode === 'cat' ? visit.plan : null, now, CONFIG.cat),
       bird: visit.mode === 'bird' ? birdPose(visit.plan, now) : null,
+      wind: visit.mode === 'wind' ? visit.plan : null,
       anims,
       cleanAt,
       tosses,

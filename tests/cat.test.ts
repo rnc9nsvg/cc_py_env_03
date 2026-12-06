@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
-import { sillRange, spotOf } from '../src/data/room';
+import { sillRange, spotOf, spotsOf } from '../src/data/room';
 import { ROOM } from './helpers';
 import { createRng } from '../src/lib/rng';
-import { catPose, FURNITURE_OF, planMess, type CatConfig, type Furniture } from '../src/state/cat';
+import { catPose, planMess, type CatConfig, type Furniture } from '../src/state/cat';
 import { CAT_BODY, clampToFloor, floorRadius, locate } from '../src/state/room';
 import type { RoomState } from '../src/types';
 import { cleanRoom } from './helpers';
@@ -11,6 +11,8 @@ import { cleanRoom } from './helpers';
 const cfg = CONFIG.cat;
 
 const FURNITURE_OF_KIND = { toy: 'toyShelf', mug: 'mugShelf', cushion: 'sofa', plant: 'windowsill', cloth: 'clothShelf' } as const;
+/** リビングにある家具（庭のレンガの台・ひな壇はない） */
+type RoomFurniture = Exclude<Furniture, 'brickStand' | 'plantStand'>;
 
 describe('何を落とすか', () => {
   it('家具を決めた数だけ（重ならないように）回って、家具ごとに1〜3個、順番に、その家具の前の床に落とす', () => {
@@ -46,7 +48,8 @@ describe('何を落とすか', () => {
           expect(st.from.level).toBe((first.from as { level: number }).level);
         } else {
           expect(l).toEqual({ at: 'spot', spot: st.from.spot });
-          expect(FURNITURE_OF_KIND[spotOf(ROOM, st.from.spot)!.kind]).toBe(f);
+          expect(FURNITURE_OF_KIND[spotOf(ROOM, st.from.spot)!.kind as keyof typeof FURNITURE_OF_KIND]).toBe(f);
+          expect(spotOf(ROOM, st.from.spot)!.furniture).toBe(f);
         }
         if (i > 0) expect(st.at).toBeGreaterThan(plan.steps[i - 1]!.at);
         // 服だけ、広がって落ちる
@@ -74,7 +77,7 @@ describe('何を落とすか', () => {
     const seen = new Set<Furniture>();
     for (let seed = 1; seed <= 200; seed++) for (const st of planMess(ROOM, s, 0, createRng(seed), cfg)!.stops) seen.add(st.furniture);
     expect([...seen].sort()).toEqual(['bookshelf', 'clothShelf', 'mugShelf', 'sofa', 'toyShelf', 'windowsill']);
-    expect(Object.values(FURNITURE_OF).sort()).toEqual(['clothShelf', 'mugShelf', 'sofa', 'toyShelf', 'windowsill']);
+    expect([...new Set(spotsOf(ROOM).map((sp) => sp.furniture))].sort()).toEqual(['clothShelf', 'mugShelf', 'sofa', 'toyShelf', 'windowsill']);
   });
 
   it('物がある家具が決めた数より少なければ、ある分だけ回る', () => {
@@ -108,7 +111,7 @@ describe('猫のいる場所', () => {
   it('休んでいるときは休む場所、散らかすときは家具の上に順に乗って、また戻る', () => {
     const s = cleanRoom();
     expect(catPose(ROOM, null, 0, cfg)).toMatchObject({ x: ROOM.catRest.x, y: ROOM.catRest.y, z: 0 });
-    const tops: Record<Furniture, number> = {
+    const tops: Record<RoomFurniture, number> = {
       bookshelf: ROOM.bookshelf.height,
       toyShelf: ROOM.toyShelf.height,
       mugShelf: ROOM.mugShelf.z + ROOM.mugShelf.board * 2 + ROOM.mugShelf.gap,
@@ -120,7 +123,7 @@ describe('猫のいる場所', () => {
       const plan = planMess(ROOM, s, 0, createRng(seed), cfg)!;
       plan.stops.forEach((stop, k) => {
         const on = catPose(ROOM, plan, stop.jumpAt + cfg.jumpMs + 10, cfg);
-        expect(on.z).toBeCloseTo(tops[stop.furniture], 6);
+        expect(on.z).toBeCloseTo(tops[stop.furniture as RoomFurniture], 6);
         expect(on.x).toBeCloseTo(stop.spot.x, 6);
         expect(on.y).toBeCloseTo(stop.spot.y, 6);
         const first = plan.steps.find((st) => st.stop === k)!;
@@ -144,7 +147,7 @@ describe('猫の体', () => {
     const s = cleanRoom();
     const sill = sillRange(ROOM);
     // 家具の長い向きの範囲（本棚とソファは y、ほかは x）
-    const span: Record<Furniture, ['x' | 'y', number, number]> = {
+    const span: Record<RoomFurniture, ['x' | 'y', number, number]> = {
       bookshelf: ['y', ROOM.bookshelf.y0, ROOM.bookshelf.y1],
       sofa: ['y', ROOM.sofa.y0, ROOM.sofa.y1],
       toyShelf: ['x', ROOM.toyShelf.x0, ROOM.toyShelf.x1],
@@ -159,7 +162,7 @@ describe('猫の体', () => {
         seen.add(stop.furniture);
         const { x, y } = stop.spot;
         const body = { x0: x + CAT_BODY.x0, x1: x + CAT_BODY.x1, y0: y + CAT_BODY.y0, y1: y + CAT_BODY.y1 };
-        const [axis, a, b] = span[stop.furniture];
+        const [axis, a, b] = span[stop.furniture as RoomFurniture];
         const [lo, hi] = axis === 'x' ? [body.x0, body.x1] : [body.y0, body.y1];
         expect(lo).toBeGreaterThanOrEqual(a - 1e-9);
         expect(hi).toBeLessThanOrEqual(b + 1e-9);

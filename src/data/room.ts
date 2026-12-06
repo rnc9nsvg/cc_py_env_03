@@ -1,21 +1,41 @@
 import shapesRaw from '../../data/shapes.json';
+import gardenRaw from '../../data/rooms/garden.json';
 import kidsRaw from '../../data/rooms/kids.json';
 import livingRaw from '../../data/rooms/living.json';
 import studyRaw from '../../data/rooms/study.json';
 import { CONFIG } from '../config';
-import type { ItemDef, Kind, RoomDef, ShapeDef, ShapeId, Spot, ToyShelfDef } from '../types';
+import type { BinDef, ItemDef, Kind, PlantStandDef, RoomDef, ShapeDef, ShapeId, Spot, ToyShelfDef } from '../types';
 
 /** 段の中で、本と本のあいだにあける、ごく小さいすき間（描いたときに背が見分けられるように） */
 export const BOOK_GAP = 0.015;
 
-export const KINDS: readonly Kind[] = ['book', 'toy', 'mug', 'cushion', 'plant', 'cloth'];
-const SHAPES: readonly ShapeId[] = ['book', 'ball', 'block', 'car', 'mug', 'cushion', 'plant', 'shirt', 'socks'];
+export const KINDS: readonly Kind[] = ['book', 'toy', 'mug', 'cushion', 'plant', 'cloth', 'bigPot', 'smallPot'];
+const SHAPES: readonly ShapeId[] = ['book', 'ball', 'block', 'car', 'mug', 'cushion', 'plant', 'shirt', 'socks', 'bigPot', 'smallPot'];
 
 /** 猫の高さ（絵は src/view/render.ts の catSvg。大きさは CONFIG.cat.size） */
 export const CAT_H = 1.1 * CONFIG.cat.size;
 
 /** 種類ごとの名前（画面に出す） */
-export const KIND_NAME: Record<Kind, string> = { book: '本', toy: 'おもちゃ', mug: 'マグ', cushion: 'クッション', plant: '植木鉢', cloth: '服' };
+export const KIND_NAME: Record<Kind, string> = {
+  book: '本',
+  toy: 'おもちゃ',
+  mug: 'マグ',
+  cushion: 'クッション',
+  plant: '植木鉢',
+  cloth: '服',
+  bigPot: '大きい鉢',
+  smallPot: '小さい鉢',
+};
+
+/** その部屋での種類の名前。ひな壇がある部屋（庭）では、植木鉢は大きい鉢・小さい鉢と区別して「中くらいの鉢」 */
+export function kindName(room: RoomDef, k: Kind): string {
+  return k === 'plant' && room.plantStand ? '中くらいの鉢' : KIND_NAME[k];
+}
+
+/** ゴミ箱の名前（庭は落ち葉の袋） */
+export function binName(bin: BinDef): string {
+  return bin.bag ? '落ち葉の袋' : 'ゴミ箱';
+}
 
 const itemMaps = new WeakMap<RoomDef, Map<string, ItemDef>>();
 export function itemOf(room: RoomDef, id: string): ItemDef | undefined {
@@ -60,6 +80,11 @@ export function clothSpotY(k: ToyShelfDef): number {
   return k.depth - CLOTH_FRONT;
 }
 
+/** ひな壇の、前の段（中くらいの鉢）と奥の段（小さい鉢）の置き場の奥行きの位置（段の奥行きの真ん中） */
+export function standRows(p: PlantStandDef): { lowY: number; topY: number } {
+  return { lowY: (p.split + p.depth) / 2, topY: p.split / 2 };
+}
+
 /** 窓辺の板の x の範囲と、上の面の高さ（窓辺がない部屋は、窓の幅） */
 export function sillRange(room: RoomDef): { x0: number; x1: number; z: number } {
   const wn = room.window;
@@ -68,7 +93,7 @@ export function sillRange(room: RoomDef): { x0: number; x1: number; z: number } 
 }
 
 const spotCache = new WeakMap<RoomDef, Spot[]>();
-/** 決まった置き場をすべて出す（おもちゃ棚のマス → マグの棚 → ソファの席 → 窓辺 → 服の棚のマスの順） */
+/** 決まった置き場をすべて出す（おもちゃ棚のマス → マグの棚 → ソファの席 → 窓辺 → 服の棚のマス → レンガの台 → ひな壇の前の段 → 奥の段の順） */
 export function spotsOf(room: RoomDef): Spot[] {
   const cached = spotCache.get(room);
   if (cached) return cached;
@@ -83,6 +108,7 @@ export function spotsOf(room: RoomDef): Spot[] {
       spots.push({
         id: `toy${r * t.cols + c + 1}`,
         kind: 'toy',
+        furniture: 'toyShelf',
         face: 'y',
         x: u0 + cell.w / 2,
         // 仕切りに隠れにくいように、マスの前のほうに置く
@@ -102,7 +128,7 @@ export function spotsOf(room: RoomDef): Spot[] {
   for (let i = 0; m && i < m.spots; i++) {
     const u0 = m.x0 + i * mw;
     const z0 = m.z + m.board;
-    spots.push({ id: `mug${i + 1}`, kind: 'mug', face: 'y', x: u0 + mw / 2, y: m.depth / 2, z: z0, plane: m.depth / 2, u0, u1: u0 + mw, z0, z1: z0 + m.gap });
+    spots.push({ id: `mug${i + 1}`, kind: 'mug', furniture: 'mugShelf', face: 'y', x: u0 + mw / 2, y: m.depth / 2, z: z0, plane: m.depth / 2, u0, u1: u0 + mw, z0, z1: z0 + m.gap });
   }
 
   const s = room.sofa;
@@ -114,6 +140,7 @@ export function spotsOf(room: RoomDef): Spot[] {
     spots.push({
       id: `seat${i + 1}`,
       kind: 'cushion',
+      furniture: 'sofa',
       face: 'x',
       x,
       y: u0 + sw / 2,
@@ -133,7 +160,7 @@ export function spotsOf(room: RoomDef): Spot[] {
   const plantH = Math.max(...room.items.filter((it) => room.shapes[it.shape]?.kind === 'plant').map((it) => room.shapes[it.shape].h), 0.5);
   for (let i = 0; ws && i < ws.spots; i++) {
     const u0 = sill.x0 + i * pw;
-    spots.push({ id: `sill${i + 1}`, kind: 'plant', face: 'y', x: u0 + pw / 2, y: ws.depth / 2, z: sill.z, plane: ws.depth / 2, u0, u1: u0 + pw, z0: sill.z, z1: sill.z + plantH });
+    spots.push({ id: `sill${i + 1}`, kind: 'plant', furniture: 'windowsill', face: 'y', x: u0 + pw / 2, y: ws.depth / 2, z: sill.z, plane: ws.depth / 2, u0, u1: u0 + pw, z0: sill.z, z1: sill.z + plantH });
   }
 
   const k = room.clothShelf;
@@ -143,7 +170,35 @@ export function spotsOf(room: RoomDef): Spot[] {
     for (let c = 0; c < k.cols; c++) {
       const u0 = k.x0 + k.side + c * (cc.w + k.side);
       const z0 = k.board + r * (cc.h + k.board);
-      spots.push({ id: `cloth${r * k.cols + c + 1}`, kind: 'cloth', face: 'y', x: u0 + cc.w / 2, y: cy, z: z0, plane: cy, u0, u1: u0 + cc.w, z0, z1: z0 + cc.h });
+      spots.push({ id: `cloth${r * k.cols + c + 1}`, kind: 'cloth', furniture: 'clothShelf', face: 'y', x: u0 + cc.w / 2, y: cy, z: z0, plane: cy, u0, u1: u0 + cc.w, z0, z1: z0 + cc.h });
+    }
+  }
+
+  // 庭：レンガの台（大きい鉢）。席と同じく、台の少し下で離しても入るように
+  const bs = room.brickStand;
+  const bw = bs ? (bs.y1 - bs.y0) / bs.spots : 0;
+  const bigH = room.shapes.bigPot.h;
+  for (let i = 0; bs && i < bs.spots; i++) {
+    const u0 = bs.y0 + i * bw;
+    const x = bs.depth / 2;
+    spots.push({ id: `brick${i + 1}`, kind: 'bigPot', furniture: 'brickStand', face: 'x', x, y: u0 + bw / 2, z: bs.height, plane: x, u0, u1: u0 + bw, z0: bs.height - 0.3, z1: bs.height + bigH });
+  }
+
+  // 庭：ひな壇。前の低い段に中くらいの鉢、奥の高い段に小さい鉢
+  const ps = room.plantStand;
+  if (ps) {
+    const { lowY, topY } = standRows(ps);
+    const midH = room.shapes.plant.h;
+    const lw = (ps.x1 - ps.x0) / ps.lowSpots;
+    for (let i = 0; i < ps.lowSpots; i++) {
+      const u0 = ps.x0 + i * lw;
+      spots.push({ id: `stand${i + 1}`, kind: 'plant', furniture: 'plantStand', face: 'y', x: u0 + lw / 2, y: lowY, z: ps.lowZ, plane: lowY, u0, u1: u0 + lw, z0: ps.lowZ - 0.2, z1: ps.lowZ + midH });
+    }
+    const tw = (ps.x1 - ps.x0) / ps.topSpots;
+    const smallH = room.shapes.smallPot.h;
+    for (let i = 0; i < ps.topSpots; i++) {
+      const u0 = ps.x0 + i * tw;
+      spots.push({ id: `standTop${i + 1}`, kind: 'smallPot', furniture: 'plantStand', face: 'y', x: u0 + tw / 2, y: topY, z: ps.topZ, plane: topY, u0, u1: u0 + tw, z0: ps.topZ, z1: ps.topZ + smallH });
     }
   }
   spotCache.set(room, spots);
@@ -180,6 +235,13 @@ export function footprints(room: RoomDef): Footprint[] {
   // 本棚とソファのあいだのすきまが、ソファの背もたれより狭いときは、そこに置いた物がソファに隠れるので、家具の前に出す
   const gap = s && b ? s.y0 - b.y1 : 0;
   if (s && b && gap > 0 && gap <= s.backH) fs.push({ x0: 0, y0: b.y1, x1: Math.max(b.depth, s.depth), y1: s.y0, push: 'x' });
+  // 庭：レンガの台。奥の角（木の幹がある）も、台の前に出す
+  const bs = room.brickStand;
+  const tree = room.outdoor?.tree;
+  if (bs) fs.push({ x0: 0, y0: 0, x1: Math.max(bs.depth, tree ? tree.x + tree.r : 0), y1: bs.y1, push: 'x' });
+  else if (tree) fs.push({ x0: 0, y0: 0, x1: tree.x + tree.r, y1: tree.y + tree.r, push: 'x' });
+  const ps = room.plantStand;
+  if (ps) fs.push({ x0: ps.x0, y0: 0, x1: ps.x1, y1: ps.depth, push: 'y' });
   footCache.set(room, fs);
   return fs;
 }
@@ -189,7 +251,7 @@ const overlap = (a0: number, a1: number, b0: number, b1: number) => a0 < b1 && b
 /** 部屋の定義がおかしくないか調べる。問題があれば文章のリストを返す（空なら OK） */
 export function checkRoom(room: RoomDef): string[] {
   const errors: string[] = [];
-  const { size, bookshelf: bs, toyShelf: ts, mugShelf: ms, sofa, windowsill: ws, clothShelf: cs, bin } = room;
+  const { size, bookshelf: bs, toyShelf: ts, mugShelf: ms, sofa, windowsill: ws, clothShelf: cs, brickStand: br, plantStand: ps, outdoor, bin } = room;
 
   if (!room.id || !/^[a-z0-9-]+$/.test(room.id)) errors.push('部屋の id は英小文字・数字・- だけにする');
   if (!room.name) errors.push('部屋の名前（name）がない');
@@ -208,7 +270,7 @@ export function checkRoom(room: RoomDef): string[] {
   if (errors.length) return errors;
 
   const ids = new Set<string>();
-  const count: Record<Kind, number> = { book: 0, toy: 0, mug: 0, cushion: 0, plant: 0, cloth: 0 };
+  const count: Record<Kind, number> = { book: 0, toy: 0, mug: 0, cushion: 0, plant: 0, cloth: 0, bigPot: 0, smallPot: 0 };
   for (const it of room.items) {
     if (ids.has(it.id)) errors.push(`物の id が重複している：${it.id}`);
     ids.add(it.id);
@@ -216,7 +278,7 @@ export function checkRoom(room: RoomDef): string[] {
     if (!sh) errors.push(`${it.id} の形 ${it.shape} が shapes にない`);
     else count[sh.kind]++;
     if (!/^#[0-9a-f]{6}$/i.test(it.color)) errors.push(`${it.id} の色が #rrggbb になっていない`);
-    if (/^(trash|bird)/.test(it.id)) errors.push(`${it.id}：trash・bird で始まる id はゴミ用`);
+    if (/^(trash|bird|wind)/.test(it.id)) errors.push(`${it.id}：trash・bird・wind で始まる id はゴミ用`);
   }
 
   // 本棚
@@ -241,8 +303,10 @@ export function checkRoom(room: RoomDef): string[] {
   lack('toy', ts, 'おもちゃ', 'おもちゃ棚');
   lack('mug', ms, 'マグ', 'マグの棚');
   lack('cushion', sofa, 'クッション', 'ソファ');
-  lack('plant', ws, '植木鉢', '窓辺');
+  if (count.plant > kindSpots('plant')) errors.push(ws || ps ? `植木鉢が${ws ? '窓辺' : 'ひな壇'}に入りきらない` : '植木鉢があるのに窓辺がない');
   lack('cloth', cs, '服', '服の棚');
+  lack('bigPot', br, '大きい鉢', 'レンガの台');
+  lack('smallPot', ps, '小さい鉢', 'ひな壇');
   // 部屋にある物だけ、入るかを調べる（ない物の形は、ほかの部屋のための物）
   const used = new Set(room.items.map((it) => it.shape));
   for (const id of SHAPES) {
@@ -260,6 +324,17 @@ export function checkRoom(room: RoomDef): string[] {
       const cc = shelfCell(cs);
       if (sh.w > cc.w || sh.h > cc.h || sh.d / 2 > CLOTH_FRONT || sh.d / 2 > cs.depth - cs.back - CLOTH_FRONT) errors.push(`服（${id}）が服の棚のマスに入らない`);
     }
+    if (sh.kind === 'bigPot' && br && (sh.w > (br.y1 - br.y0) / br.spots || sh.d > br.depth)) errors.push(`大きい鉢（${id}）がレンガの台に入らない`);
+    if (sh.kind === 'plant' && ps && (sh.w > (ps.x1 - ps.x0) / ps.lowSpots || sh.d > ps.depth - ps.split)) errors.push(`植木鉢（${id}）がひな壇の前の段に入らない`);
+    if (sh.kind === 'smallPot' && ps && (sh.w > (ps.x1 - ps.x0) / ps.topSpots || sh.d > ps.split)) errors.push(`小さい鉢（${id}）がひな壇の奥の段に入らない`);
+  }
+  // ひな壇：奥の段の鉢が、前の段の植木鉢に隠れないように、奥の段は前の段の鉢の上の端より上に見える高さにする
+  if (ps) {
+    const { lowY, topY } = standRows(ps);
+    const midH = used.has('plant') ? room.shapes.plant.h : 0;
+    if (!(ps.split > 0 && ps.split < ps.depth && ps.lowZ > 0 && ps.topZ > ps.lowZ)) errors.push('ひな壇の段の形がおかしい');
+    // 画面の上の高さは (x + y) / 2 − z。奥の段の鉢の底が、前の段の鉢の上の端より上（小さい）なら隠れない
+    if (topY / 2 - ps.topZ > lowY / 2 - (ps.lowZ + midH) + 1e-9) errors.push('ひな壇の奥の段の鉢が、前の段の植木鉢に隠れる');
   }
 
   // 部屋からはみ出していないか、壁ぞいの物がぶつかっていないか
@@ -284,8 +359,22 @@ export function checkRoom(room: RoomDef): string[] {
   if (cs && overlap(cs.x0, cs.x1, bin.x - bin.r, bin.x + bin.r) && cs.depth > bin.y - bin.r) errors.push('服の棚とゴミ箱が重なっている');
   if (!inRoom(bin.x - bin.r, bin.y - bin.r) || !inRoom(bin.x + bin.r, bin.y + bin.r)) errors.push('ゴミ箱が部屋からはみ出している');
   if (!inRoom(room.catRest.x, room.catRest.y)) errors.push('猫の休む場所が部屋の外');
+  // 庭：レンガの台・ひな壇・木
+  if (br && !(br.y0 > 0 && br.y1 < size.d && br.depth < size.w && br.height > 0)) errors.push('レンガの台が庭からはみ出している');
+  if (ps && !(ps.x0 > 0 && ps.x1 < size.w && ps.depth < size.d && ps.topZ <= size.h)) errors.push('ひな壇が庭からはみ出している');
+  if (ps && (overlap(ps.x0, ps.x1, wn.x0, wn.x1) && ps.topZ + room.shapes.smallPot.h > wn.z0)) errors.push('ひな壇の鉢が窓にかかる');
+  if (ps && overlap(ps.x0, ps.x1, bin.x - bin.r, bin.x + bin.r) && ps.depth > bin.y - bin.r) errors.push('ひな壇とゴミ箱が重なっている');
+  if (br && ps && ps.x0 < br.depth) errors.push('レンガの台とひな壇が重なっている');
+  if (outdoor) {
+    const t = outdoor.tree;
+    if (!(t.x - t.r > 0 && t.y - t.r > 0 && t.x + t.r < size.w && t.y + t.r < size.d && t.r > 0 && t.trunkH > 0 && t.crown > 0)) errors.push('木が庭からはみ出している');
+    // 幹は奥の角（物を置かない所）に立てる。幹の前に置いた物が隠れないように
+    if (br && !(t.y + t.r <= br.y1)) errors.push('木の幹がレンガの台の横から出ている');
+    if (!(outdoor.fenceH > 0 && outdoor.fenceH <= size.h)) errors.push('塀の高さがおかしい');
+  }
+  if ((br || ps) && !outdoor) errors.push('レンガの台・ひな壇は庭（outdoor）だけ');
 
-  for (const k of KINDS) if (room.start[k] > count[k]) errors.push(`最初に床に出す数（${k}）が、物の数より多い`);
+  for (const k of KINDS) if ((room.start[k] ?? 0) > count[k]) errors.push(`最初に床に出す数（${k}）が、物の数より多い`);
   if (!(room.start.trash >= 0)) errors.push('最初のゴミの数がおかしい');
   return errors;
 }
@@ -305,6 +394,7 @@ export const ROOMS: readonly RoomDef[] = [
   loadRoom(livingRaw, 'data/rooms/living.json'),
   loadRoom(kidsRaw, 'data/rooms/kids.json'),
   loadRoom(studyRaw, 'data/rooms/study.json'),
+  loadRoom(gardenRaw, 'data/rooms/garden.json'),
 ];
 
 /** リビング（テストでよく使う） */

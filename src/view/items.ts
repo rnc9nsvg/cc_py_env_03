@@ -3,7 +3,7 @@ import { extentOf, trashExtent } from '../state/room';
 import type { ItemDef, Pose, RoomDef, TrashDef } from '../types';
 import { box, circleOn, flatCircle, ghostBox, lines, pillow, plane, poly, polys, rectX, rectY, roundRect, shade, slab, tube, xy, type V3 } from './iso-svg';
 
-/** 物（本・おもちゃ・マグ・クッション・植木鉢・服）とゴミの形を、SVG の文字列にする。形は、物の大きさの箱からはみ出さないように描く（つかむ判定は箱で計算するので） */
+/** 物（本・おもちゃ・マグ・クッション・植木鉢・服・庭の大きい鉢と小さい鉢）とゴミの形を、SVG の文字列にする。形は、物の大きさの箱からはみ出さないように描く（つかむ判定は箱で計算するので） */
 
 const PAGE = '#f7f1e3';
 const PAPER = '#f6f3ec';
@@ -257,6 +257,71 @@ function plant(room: RoomDef, it: ItemDef, pose: Pose): string {
   return s;
 }
 
+/** 植木鉢の鉢（下が細い鉢と、ふちと、土）。上の面の高さを返す */
+function pot(x: number, y: number, z: number, r: number, ph: number, color: string): { svg: string; top: number } {
+  let s = tube(x, y, z, r * 0.72, r * 0.92, ph - 0.07, color, color);
+  s += tube(x, y, z + ph - 0.07, r, r, 0.07, shade(color, 0.1), shade(color, 0.2));
+  s += flatCircle(x, y, z + ph, r * 0.8, SOIL, NO_LINE);
+  return { svg: s, top: z + ph };
+}
+
+/** 先のとがった細長い葉（画面の上の平らな絵）。(X, Y) が根もと、len が長さ（px）、deg は上からのかたむき */
+function bladeLeaf(X: number, Y: number, len: number, wid: number, deg: number, color: string): string {
+  const a = (deg * Math.PI) / 180;
+  const [ux, uy] = [Math.sin(a), -Math.cos(a)];
+  const [nx, ny] = [-uy, ux];
+  const P = (t: number, w: number) => `${(X + ux * len * t + nx * w).toFixed(1)} ${(Y + uy * len * t + ny * w).toFixed(1)}`;
+  return (
+    `<path d="M${P(0, -wid / 2)} Q${P(0.55, -wid * 0.75)} ${P(1, 0)} Q${P(0.55, wid * 0.75)} ${P(0, wid / 2)} Z" fill="${color}" stroke="${shade(color, -0.35)}" stroke-width="1" stroke-linejoin="round"/>` +
+    `<path d="M${P(0.08, 0)} L${P(0.85, 0)}" stroke="${shade(color, 0.3)}" stroke-width=".9" fill="none" stroke-linecap="round"/>`
+  );
+}
+
+/**
+ * 大きい鉢（庭）：背の高い鉢と、上へまっすぐのびる細長い葉（観葉植物）。
+ * 葉は物の大きさの箱（幅 w・高さ h）の中に収まるように描く
+ */
+function bigPot(room: RoomDef, it: ItemDef, pose: Pose): string {
+  const S = CONFIG.view.unitPx;
+  const sh = room.shapes[it.shape];
+  const r = (sh.w / 2) * 0.86;
+  const { svg, top } = pot(pose.x, pose.y, pose.z, r, sh.h * 0.36, it.color);
+  const [X, Y] = xy(pose.x, pose.y, top);
+  const tall = (pose.z + sh.h - top) * S;
+  const leaves: [number, number, string][] = [
+    [-26, 0.78, '#4f8a45'],
+    [24, 0.8, '#4f8a45'],
+    [-12, 0.95, '#5d9c50'],
+    [11, 0.92, '#5d9c50'],
+    [0, 1, '#6aab5a'],
+  ];
+  return svg + leaves.map(([deg, k, c]) => bladeLeaf(X + deg * 0.12, Y, tall * k, r * S * 0.42, deg, c)).join('');
+}
+
+/** 小さい鉢（庭）：小さな素焼きの鉢と、丸い葉、花びら5枚の花（花の色が物の色） */
+function smallPot(room: RoomDef, it: ItemDef, pose: Pose): string {
+  const S = CONFIG.view.unitPx;
+  const sh = room.shapes[it.shape];
+  const r = (sh.w / 2) * 0.9;
+  const { svg, top } = pot(pose.x, pose.y, pose.z, r, sh.h * 0.46, '#c8734f');
+  let s = svg;
+  const [X, Y] = xy(pose.x, pose.y, top);
+  const k = r * S;
+  // 葉（左右に2枚）
+  s += `<ellipse cx="${(X - k * 0.55).toFixed(1)}" cy="${(Y - k * 0.35).toFixed(1)}" rx="${(k * 0.55).toFixed(1)}" ry="${(k * 0.3).toFixed(1)}" fill="${LEAVES[1]}" stroke="${shade(LEAVES[1] as string, -0.3)}" stroke-width=".9" transform="rotate(-25 ${(X - k * 0.55).toFixed(1)} ${(Y - k * 0.35).toFixed(1)})"/>`;
+  s += `<ellipse cx="${(X + k * 0.55).toFixed(1)}" cy="${(Y - k * 0.4).toFixed(1)}" rx="${(k * 0.55).toFixed(1)}" ry="${(k * 0.3).toFixed(1)}" fill="${LEAVES[0]}" stroke="${shade(LEAVES[0] as string, -0.3)}" stroke-width=".9" transform="rotate(25 ${(X + k * 0.55).toFixed(1)} ${(Y - k * 0.4).toFixed(1)})"/>`;
+  // 花：いちばん上の端が、物の高さ
+  const pr = k * 0.36;
+  const [fx, fy] = [X, xy(pose.x, pose.y, pose.z + sh.h)[1] + pr * 2];
+  s += `<path d="M${X} ${(Y - k * 0.2).toFixed(1)} L${fx} ${fy.toFixed(1)}" stroke="${LEAVES[0]}" stroke-width="1.6"/>`;
+  for (let i = 0; i < 5; i++) {
+    const a = (Math.PI * 2 * i) / 5 - Math.PI / 2;
+    s += `<circle cx="${(fx + Math.cos(a) * pr).toFixed(1)}" cy="${(fy + Math.sin(a) * pr * 0.85).toFixed(1)}" r="${pr.toFixed(1)}" fill="${it.color}" stroke="${shade(it.color, -0.3)}" stroke-width=".8"/>`;
+  }
+  s += `<circle cx="${fx}" cy="${fy.toFixed(1)}" r="${(pr * 0.6).toFixed(1)}" fill="#f6d44a" stroke="#c9a52e" stroke-width=".7"/>`;
+  return s;
+}
+
 /** 箱の上の面の、u（横幅の向き）・v（奥から手前の向き）で決めた点 */
 function onTop(x0: number, y0: number, z: number, face: 'x' | 'y') {
   return (u: number, v: number): [number, number, number] => (face === 'y' ? [x0 + u, y0 + v, z] : [x0 + v, y0 + u, z]);
@@ -452,6 +517,10 @@ export function itemSvg(room: RoomDef, it: ItemDef, pose: Pose): string {
       return pose.spread ? shirtSpread(room, it, pose) : shirtFolded(room, it, pose);
     case 'socks':
       return pose.spread ? socksSpread(room, it, pose) : socksFolded(room, it, pose);
+    case 'bigPot':
+      return bigPot(room, it, pose);
+    case 'smallPot':
+      return smallPot(room, it, pose);
   }
 }
 
@@ -462,6 +531,8 @@ export function ghostItem(room: RoomDef, it: ItemDef, pose: Pose): string {
 }
 
 const LEAF = ['#8cb35a', '#b8c45a', '#e0a040', '#d9774a'];
+/** 庭の落ち葉の色（黄・橙・赤・茶） */
+const FALLEN = ['#e8b83a', '#e3922f', '#d8642f', '#b8442e', '#a3743f'];
 const SNACK = ['#f0a33a', '#e8c35a', '#9b6fc0', '#e46f8f', '#4bacc6'];
 
 const pick = (a: readonly string[], tint: number) => a[Math.min(a.length - 1, Math.floor(tint * a.length))] as string;
@@ -490,9 +561,50 @@ function paper(t: TrashDef, x: number, y: number, z: number): string {
   );
 }
 
-/** ゴミ（紙くず・お菓子の袋・小枝・葉っぱ）。(x, y, z) は底の真ん中 */
-export function trashSvg(t: TrashDef, x: number, y: number, z: number, turn: boolean): string {
+/**
+ * 落ち葉（庭）：鳥の葉っぱより大きい、秋の色の葉。ふちが少し波打った形、葉脈（真ん中と横）と、柄。
+ * flip を渡すと、裏返った色（少し明るい）で描く（舞っているとき）
+ */
+function fallenLeaf(t: TrashDef, x: number, y: number, z: number, turn: boolean, flip = false): string {
+  const [dx, dy] = trashExtent(t, turn);
+  const base = pick(FALLEN, t.tint);
+  const color = flip ? shade(base, 0.25) : base;
+  const line = shade(base, -0.35);
+  const half = t.r;
+  const W = (turn ? dx : dy) / 2;
+  const zz = z + 0.02;
+  const P = (u: number, v: number) => (turn ? xy(x + v, y + u, zz) : xy(x + u, y + v, zz));
+  // ふち：先（+u）から根もと（−u）へ、両側を少し波打たせる
+  const n = 10;
+  const side = (sgn: number) =>
+    Array.from({ length: n + 1 }, (_, i) => {
+      const u = half * 0.82 - (i / n) * half * 1.64;
+      const k = Math.sin(((i / n) * Math.PI)) * (0.88 + 0.12 * Math.sin(i * 2.3 + t.tint * 9));
+      return P(u, sgn * W * k);
+    });
+  const right = side(1);
+  const left = side(-1).reverse();
+  const rim = [...right, ...left].map((p) => `${p[0]},${p[1]}`).join(' ');
+  const tip = P(half * 0.82, 0);
+  const root = P(-half * 0.82, 0);
+  const stem = P(-half, W * 0.15);
+  let veins = '';
+  for (const u of [-0.35, 0, 0.35]) {
+    const a = P(u * half, 0);
+    const b1 = P(u * half + half * 0.28, W * 0.62);
+    const b2 = P(u * half + half * 0.28, -W * 0.62);
+    veins += `M${a[0]} ${a[1]}L${b1[0]} ${b1[1]}M${a[0]} ${a[1]}L${b2[0]} ${b2[1]}`;
+  }
+  return (
+    `<polygon points="${rim}" fill="${color}" stroke="${line}" stroke-width="1" stroke-linejoin="round"/>` +
+    `<path d="M${tip[0]} ${tip[1]}L${root[0]} ${root[1]}L${stem[0]} ${stem[1]}${veins}" stroke="${line}" stroke-width="1" fill="none" stroke-linecap="round"/>`
+  );
+}
+
+/** ゴミ（紙くず・お菓子の袋・小枝・葉っぱ・落ち葉）。(x, y, z) は底の真ん中。flip は舞っている落ち葉の裏返り */
+export function trashSvg(t: TrashDef, x: number, y: number, z: number, turn: boolean, flip = false): string {
   if (t.kind === 'paper') return paper(t, x, y, z);
+  if (t.kind === 'fallen') return fallenLeaf(t, x, y, z, turn, flip);
   const [dx, dy, dz] = trashExtent(t, turn);
   const L = t.r * 2;
   if (t.kind === 'snack') {
