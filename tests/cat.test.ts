@@ -11,7 +11,6 @@ import { cleanRoom } from './helpers';
 const cfg = CONFIG.cat;
 
 const FURNITURE_OF_KIND = { toy: 'toyShelf', mug: 'mugShelf', cushion: 'sofa', plant: 'windowsill', cloth: 'clothShelf' } as const;
-/** リビングにある家具（庭のレンガの台・ひな壇はない） */
 /** リビングにある家具（庭とキッチンの家具はない） */
 type RoomFurniture = Exclude<Furniture, 'brickStand' | 'plantStand' | 'cupboard' | 'stove' | 'fruitBasket' | 'spiceRack'>;
 
