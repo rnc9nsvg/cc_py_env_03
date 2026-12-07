@@ -112,7 +112,7 @@ describe('庭の中身', () => {
 });
 
 describe('庭の風', () => {
-  it('木から落ち葉が5〜8枚、1枚ずつ離れて舞い落ちる。着く所は、そのまま置けて隠れない所', () => {
+  it('木から落ち葉が4〜6枚、1枚ずつ離れて舞い落ちる。着く所は、そのまま置けて隠れない所', () => {
     const s = initialState(GARDEN, 3);
     for (let seed = 1; seed <= 40; seed++) {
       const plan = planWind(GARDEN, s, 1000, createRng(seed), CONFIG.wind, 'wind1');
@@ -201,7 +201,7 @@ describe('庭の風', () => {
     }
   });
 
-  it('庭は、床の物とゴミが22以上なら、散らかっていても来ない（ほかの部屋は20のまま）', () => {
+  it('庭は、床の物とゴミが22以上なら、散らかっていても来ない（ほかの部屋は12）', () => {
     let s = cleanRoom(3, GARDEN);
     for (let i = 0; i < 21; i++) s = placeOnFloor(GARDEN, { ...s, trash: { ...s.trash, [`trash${i}`]: { id: `trash${i}`, kind: 'fallen', r: 0.4, tint: 0.5 } } }, `trash${i}`, 2 + (i % 5), 2.5 + Math.floor(i / 5));
     expect(messCount(s)).toBe(21);

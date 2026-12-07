@@ -39,7 +39,7 @@ describe('家（部屋ごとの状態と、猫か鳥）', () => {
   });
 
   it('放っておいても、床の物とゴミが上限をこえてどんどん増えることはない（上限以上なら来ない）', () => {
-    // 1回で増えるのは、猫なら家具の数×落とす数まで、鳥なら置く数まで、風なら落ち葉の数まで。上限は部屋ごと（庭は 30、ほかは 20）
+    // 1回で増えるのは、猫なら家具の数×落とす数まで、鳥なら置く数まで、風なら落ち葉の数まで。上限は部屋ごと（庭は 22、ほかは 12）
     const most = Math.max(CONFIG.cat.stops[1] * CONFIG.cat.items[1], CONFIG.bird.trash[1], CONFIG.wind.leaves[1]);
     for (const seed of [1, 2, 3]) {
       const homes = ROOMS.slice(1).map((r) => makeHome(r, roomSeed(seed, r.seedNo)));
