@@ -213,13 +213,54 @@ h1 span,
 .fit[hidden] {
   display: none;
 }
+/* 下の説明と、その右の「最初から」 */
+.foot {
+  position: relative;
+}
 .info {
   margin: 0;
-  padding: 6px 16px 14px;
+  padding: 6px 76px 14px;
   text-align: center;
   color: var(--mute);
   font-size: 14px;
   min-height: 1.5em;
+}
+/* 「最初から」：確かめてから、保存を消して、新しい部屋で始める。押しまちがえないように小さく、目立たなく */
+.reset {
+  position: absolute;
+  right: 12px;
+  top: 5px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--mute);
+  background: none;
+  border: 1px solid #e3d6c4;
+  border-radius: 999px;
+  padding: 1px 9px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.reset:hover {
+  border-color: #d9b27a;
+}
+.reset:focus-visible {
+  outline: 2px solid var(--hot);
+  outline-offset: 2px;
+}
+/* 幅のせまい画面（スマホの縦）：説明が折り返さないように、「最初から」は説明の下の右に */
+@media (max-width: 480px) {
+  .foot {
+    display: flex;
+    flex-direction: column;
+  }
+  .info {
+    padding: 6px 16px 0;
+  }
+  .reset {
+    position: static;
+    align-self: flex-end;
+    margin: 0 12px 8px;
+  }
 }
 
 /* SVG の中 */
@@ -345,7 +386,10 @@ h1 span,
     line-height: 18px;
   }
   .info {
-    padding: 2px 16px 4px;
+    padding: 2px 76px 4px;
     font-size: 12px;
+  }
+  .reset {
+    top: 1px;
   }
 }

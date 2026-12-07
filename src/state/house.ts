@@ -1,4 +1,4 @@
-import { createRng } from '../lib/rng';
+import { createSavableRng, type SavableRng } from '../lib/rng';
 import type { Pose, RoomDef, RoomState } from '../types';
 import { birdPose } from './bird';
 import { addTrash, initialState, locate, placeOnFloor, rumpleBed, stackIds, storedPose } from './room';
@@ -15,8 +15,8 @@ export interface Home {
   room: RoomDef;
   state: RoomState;
   visit: Visit;
-  /** 猫か鳥が来るのを決める乱数（部屋ごと） */
-  rng: () => number;
+  /** 猫か鳥が来るのを決める乱数（部屋ごと。続きを保存できる） */
+  rng: SavableRng;
   /** 鳥が来た回数（鳥が置くゴミの id に使う） */
   birdVisits: number;
   /** 風が吹いた回数（風で落ちる落ち葉の id に使う） */
@@ -32,7 +32,7 @@ export function roomSeed(seed: number, index: number): number {
 }
 
 export function makeHome(room: RoomDef, seed: number): Home {
-  return { room, state: initialState(room, seed), visit: { mode: 'rest' }, rng: createRng(seed ^ 0x5bd1e995), birdVisits: 0, windVisits: 0, done: new Set() };
+  return { room, state: initialState(room, seed), visit: { mode: 'rest' }, rng: createSavableRng(seed ^ 0x5bd1e995), birdVisits: 0, windVisits: 0, done: new Set() };
 }
 
 /** 家の部屋をぜんぶ作る（部屋ごとに、seedNo でシードをずらす。部屋の並びを変えても、散らかり方は変わらない） */
