@@ -4,12 +4,13 @@ import { binName, kindName, ROOMS, spotOf, stackOf } from './data/room';
 import { installPointer } from './input/pointer';
 import { project } from './iso/project';
 import { randomSeed } from './lib/rng';
+import { clearSave, fromSave, readSave, SAVE_INTERVAL_MS, toSave, writeSave } from './save';
 import { isSoundOn, play, setSoundOn, unlock } from './sound';
 import { birdPose } from './state/bird';
 import { catPose } from './state/cat';
 import { callNow, makeHouse, tickHome, type Home } from './state/house';
 import { floorPose, fold, hangGarment, insertBook, isClean, isSpread, kindOf, liftOut, locate, makeBed, messCount, placeOnFloor, putInSpot, putOnStack, throwAway } from './state/room';
-import { isVisiting, type VisitConfig } from './state/visit';
+import { isVisiting, type Visit, type VisitConfig } from './state/visit';
 import type { Kind, Pose, RoomState, TrashKind } from './types';
 import { clampCamera, edgePush, initialCamera, panBy, viewOf, zoomAround, type Camera } from './view/camera';
 import { roomViewBox } from './view/layout';
@@ -24,12 +25,16 @@ const messBtn = $<HTMLButtonElement>('#mess');
 const soundBtn = $<HTMLButtonElement>('#sound');
 const fitBtn = $<HTMLButtonElement>('#fit');
 const roomsEl = $<HTMLElement>('#rooms');
+const resetBtn = $<HTMLButtonElement>('#reset');
 
 // URL：?seed=数字 で同じ散らかり方、?room=部屋の id で開く部屋、?wait=秒 できれいになってから散らかしに来るまでの時間、
-// ?who=cat か bird か wind で来る動物（庭は風も）を決める（確かめる用。wind は庭だけ）
+// ?who=cat か bird か wind で来る動物（庭は風も）を決める（確かめる用。wind は庭だけ）。
+// 進み具合の保存があれば、続きから（?seed= と ?room= は使わないで、保存の部屋とシードにする）
 const url = new URL(window.location.href);
+const saved = readSave();
+const restored = saved.found ? fromSave(saved.data, ROOMS, performance.now()) : null;
 const seedParam = Number(url.searchParams.get('seed'));
-const seed = Number.isInteger(seedParam) && seedParam > 0 ? seedParam : randomSeed();
+const seed = restored?.seed ?? (Number.isInteger(seedParam) && seedParam > 0 ? seedParam : randomSeed());
 url.searchParams.set('seed', String(seed));
 window.history.replaceState(null, '', url);
 const waitParam = Number(url.searchParams.get('wait'));
@@ -48,10 +53,12 @@ const visitCfg: VisitConfig = {
 $<HTMLElement>('#seed').textContent = String(seed);
 
 // 家の部屋。見ていない部屋にも時間を進めるので、ほかの部屋を片付けている間に、その部屋も散らかっていく
-const homes: Home[] = makeHouse(ROOMS, seed);
+const homes: Home[] = restored?.homes ?? makeHouse(ROOMS, seed);
 const roomParam = homes.findIndex((h) => h.room.id === url.searchParams.get('room'));
 /** いま見ている部屋 */
-let home: Home = homes[Math.max(0, roomParam)] as Home;
+let home: Home = homes[restored ? restored.room : Math.max(0, roomParam)] as Home;
+url.searchParams.set('room', home.room.id);
+window.history.replaceState(null, '', url);
 const anims = new Map<string, Anim>();
 /** 布団を整えたときの動き（anims のキー） */
 const BED_ANIM = BED_ANIM_KEY;
@@ -102,6 +109,48 @@ function toast(text: string): void {
   window.clearTimeout(Number(toastEl.dataset.t));
   toastEl.dataset.t = String(window.setTimeout(() => toastEl.classList.remove('on'), CONFIG.feel.toastMs));
 }
+
+// 保存があったのに使えなかった・データが変わった部屋を最初からにしたときは、知らせる
+if (saved.found && !restored) toast('保存が読めなかったので、最初から');
+else if (restored && restored.reset.length > 0) toast(`部屋のつくりが変わったので、${restored.reset.map((r) => r.name).join('・')}は最初から`);
+
+// 進み具合の保存：状態が変わったら保存する（SAVE_INTERVAL_MS に1回まで）。画面を離れるときは、すぐ保存する
+/** 最後に保存したときの、部屋ごとの状態・猫か鳥・済んだ手順の数と、見ていた部屋（変わったかを見る） */
+let savedSnap: { states: RoomState[]; visits: Visit[]; done: number[]; home: Home } | null = null;
+let lastSaveAt = -Infinity;
+let saveFailed = false;
+/** 「最初から」を押したあと（読み込み直すまで、保存しない） */
+let resetting = false;
+
+function unsaved(): boolean {
+  const p = savedSnap;
+  return !p || p.home !== home || homes.some((h, i) => h.state !== p.states[i] || h.visit !== p.visits[i] || h.done.size !== p.done[i]);
+}
+
+function saveNow(): void {
+  if (resetting) return;
+  const now = performance.now();
+  lastSaveAt = now;
+  savedSnap = { states: homes.map((h) => h.state), visits: homes.map((h) => h.visit), done: homes.map((h) => h.done.size), home };
+  if (writeSave(toSave(homes, home, seed, now))) return;
+  // 保存できなくても遊べる。知らせるのは1回だけ
+  if (!saveFailed) toast('保存できなかった（このまま遊べる）');
+  saveFailed = true;
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') saveNow();
+});
+window.addEventListener('pagehide', saveNow);
+
+// 「最初から」：確かめてから、保存を消して、新しいシードで読み込み直す
+resetBtn.addEventListener('click', () => {
+  if (!window.confirm('最初からやり直す？\nいまの片付けの続きは消えます')) return;
+  resetting = true;
+  clearSave();
+  url.searchParams.set('seed', String(randomSeed()));
+  url.searchParams.delete('room');
+  window.location.replace(url);
+});
 
 const HINT: Record<Kind, string> = {
   book: '本：本棚のどの段でも',
@@ -361,6 +410,8 @@ messBtn.addEventListener('click', () => {
   if (callNow(home, performance.now(), visitCfg, drag?.id ?? null)) dirty = true;
   messBtn.disabled = isVisiting(home.visit);
 });
+// 保存の続きから開いたときは、猫か鳥が来ている途中のことがある
+messBtn.disabled = isVisiting(home.visit);
 
 // 部屋ボタン：押した部屋を見る。ボタンには、その部屋の床に出ている物とゴミの数を出す
 const roomBtns = homes.map((h, i) => {
@@ -436,6 +487,7 @@ function frame(now: number): void {
     }
   }
   renderRoomBtns();
+  if (now - lastSaveAt >= SAVE_INTERVAL_MS && unsaved()) saveNow();
 
   // つまんでいる物は部屋から抜いて描く（山の上の物は落ちる）
   const view = drag ? lifted(drag.id) : home.state;
