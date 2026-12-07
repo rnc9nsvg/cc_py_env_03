@@ -82,4 +82,13 @@ describe('カメラ（拡大・移動）', () => {
     expect(edgePush(200, 90, rect, 40).dy).toBe(-1);
     expect(edgePush(200, 690, rect, 40).dy).toBeCloseTo(0.75, 9);
   });
+
+  it('上のはしで押さないようにもできる（よその部屋の物を、上の部屋ボタンへ持っていくとき）', () => {
+    const rect = { left: 0, top: 100, width: 400, height: 600 };
+    expect(edgePush(200, 90, rect, 40, false).dy).toBe(0);
+    expect(edgePush(200, 120, rect, 40, false).dy).toBe(0);
+    // 下と横は、今までどおり
+    expect(edgePush(200, 690, rect, 40, false).dy).toBeCloseTo(0.75, 9);
+    expect(edgePush(20, 90, rect, 40, false)).toEqual({ dx: -0.5, dy: 0 });
+  });
 });

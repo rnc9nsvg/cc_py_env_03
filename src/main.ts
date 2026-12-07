@@ -420,12 +420,15 @@ function returnGuest(gid: string, from: { X: number; Y: number } | null): void {
   }, dur);
 }
 
-/** 物を運んでいるとき、画面のはしに近づいたら、部屋をその向きに動かす（拡大しているときだけ動く） */
+/**
+ * 物を運んでいるとき、画面のはしに近づいたら、部屋をその向きに動かす（拡大しているときだけ動く）。
+ * よその部屋の物を運んでいるときは、上のはしでは動かさない（上の部屋ボタンへ持っていくので）
+ */
 function edgePan(dt: number): void {
   const dc = pointer.dragClient();
   if (!dc || cam.zoom <= 1.001) return;
   const r = svg.getBoundingClientRect();
-  const push = edgePush(dc.x, dc.y, r, CONFIG.view.edgePx);
+  const push = edgePush(dc.x, dc.y, r, CONFIG.view.edgePx, !(drag && isGuest(drag.id)));
   if (!push.dx && !push.dy) return;
   const step = CONFIG.view.edgeSpeed * dt * svgPerPx();
   const next = panBy(FULL, aspect, cam, push.dx * step, push.dy * step, MAX_ZOOM);
