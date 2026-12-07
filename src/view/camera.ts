@@ -65,14 +65,22 @@ export function panBy(full: ViewBox, aspect: number, cam: Camera, dX: number, dY
 
 /**
  * 画面の点 (x, y) が、表示の四角 rect のはしから edge 以内なら、その向きに -1〜1（はしに近いほど大きい）。
- * 物を運んでいるときに、部屋を自動で動かすのに使う
+ * 物を運んでいるときに、部屋を自動で動かすのに使う。
+ * up が false なら、上のはしでは押さない（よその部屋の物を、上の部屋ボタンへ持っていくときに、部屋が動かないように）
  */
-export function edgePush(x: number, y: number, rect: { left: number; top: number; width: number; height: number }, edge: number): { dx: number; dy: number } {
+export function edgePush(
+  x: number,
+  y: number,
+  rect: { left: number; top: number; width: number; height: number },
+  edge: number,
+  up = true,
+): { dx: number; dy: number } {
   const one = (p: number, lo: number, len: number) => {
     if (edge <= 0) return 0;
     if (p < lo + edge) return -Math.min(1, (lo + edge - p) / edge);
     if (p > lo + len - edge) return Math.min(1, (p - (lo + len - edge)) / edge);
     return 0;
   };
-  return { dx: one(x, rect.left, rect.width), dy: one(y, rect.top, rect.height) };
+  const dy = one(y, rect.top, rect.height);
+  return { dx: one(x, rect.left, rect.width), dy: !up && dy < 0 ? 0 : dy };
 }

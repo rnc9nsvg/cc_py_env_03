@@ -32,6 +32,11 @@ export interface PointerHost {
   dragEnd(): void;
   /** 置く。from は、離したときに物が描かれていた所（SVG の座標。タップで置いたときは null） */
   drop(id: string, target: Target, from: { X: number; Y: number } | null): void;
+  /**
+   * 運んでいる物が、部屋の外（部屋ボタン）で受け取れる所の上にあるか。points は画面の位置（指の位置と、指で運んでいるときは浮かせた物の位置）。
+   * release を渡すと、そこで離した：受け取ったら true（そのときは drop を呼ばない）。release は、離したときに物が描かれていた所（SVG の座標）
+   */
+  outside(id: string, points: readonly { x: number; y: number }[], release: { X: number; Y: number } | null): boolean;
   /** 部屋を、画面の px で (dx, dy) だけ動かす（指と同じ向きに動いて見える） */
   panBy(dx: number, dy: number): void;
   /** 画面の点 (clientX, clientY) を中心に factor 倍に拡大する */
@@ -93,6 +98,9 @@ export function installPointer(svg: SVGSVGElement, host: PointerHost): PointerCo
   };
 
   const dragging = () => (press && press.moving && press.id ? press : null);
+
+  /** 部屋の外（部屋ボタン）で受け取るかを見る画面の位置：指（カーソル）の位置と、指で運んでいるときは浮かせた物の位置 */
+  const outPoints = (cx: number, cy: number, touch: boolean) => (touch ? [{ x: cx, y: cy }, { x: cx, y: cy - liftPx(true) }] : [{ x: cx, y: cy }]);
 
   const refresh = () => {
     const p = dragging();
@@ -166,6 +174,7 @@ export function installPointer(svg: SVGSVGElement, host: PointerHost): PointerCo
     if (press.id) {
       const w = where(e.clientX, e.clientY, press.touch, press.id);
       host.dragMove(press.id, w.X, w.Y, w.lift, w.target);
+      host.outside(press.id, outPoints(e.clientX, e.clientY, press.touch), null);
     } else host.panBy(dx, dy);
   });
 
@@ -190,6 +199,8 @@ export function installPointer(svg: SVGSVGElement, host: PointerHost): PointerCo
       host.dragEnd();
       if (e.type === 'pointerup') {
         const w = where(e.clientX, e.clientY, p.touch, p.id);
+        // 部屋ボタンの上で離したら、そっちで受け取る（よその部屋の物を、持ち主の部屋に戻す）
+        if (host.outside(p.id, outPoints(e.clientX, e.clientY, p.touch), { X: w.X, Y: w.Y - w.lift })) return;
         host.drop(p.id, w.target, { X: w.X, Y: w.Y - w.lift });
       }
       return;

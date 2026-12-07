@@ -97,8 +97,66 @@ export function binName(bin: BinDef): string {
   return bin.bag ? '落ち葉の袋' : 'ゴミ箱';
 }
 
+/** 形ごとの名前（画面に出す。「猫が子ども部屋のボールを持ってきた」など） */
+export const SHAPE_NAME: Record<ShapeId, string> = {
+  book: '本',
+  ball: 'ボール',
+  block: '積み木',
+  car: 'ミニカー',
+  mug: 'マグ',
+  cushion: 'クッション',
+  plant: '植木鉢',
+  shirt: 'Tシャツ',
+  socks: 'くつした',
+  bigPot: '大きい鉢',
+  smallPot: '小さい鉢',
+  plate: 'お皿',
+  bowl: 'お椀',
+  pot: '鍋',
+  pan: 'フライパン',
+  apple: 'りんご',
+  orange: 'みかん',
+  banana: 'バナナ',
+  bottle: '調味料のびん',
+  pillow: '枕',
+  bear: 'くまのぬいぐるみ',
+  rabbit: 'うさぎのぬいぐるみ',
+  dress: 'ワンピース',
+  blouse: 'シャツ',
+  jacket: 'ジャケット',
+  clock: '時計',
+  bag: 'かばん',
+  hat: '帽子',
+};
+
+/**
+ * よその部屋の物（猫がほかの部屋から持ってきた物）の id。持ち主の部屋の id と、その部屋での物の id を「/」でつなぐ（例：kids/ball1）。
+ * 置いてある部屋の床にだけある。家具にはしまえない（持ち主の部屋のボタンへ持っていくと、持ち主の部屋に戻る）
+ */
+export function guestId(owner: string, id: string): string {
+  return `${owner}/${id}`;
+}
+
+/** よその部屋の物の id なら、持ち主の部屋の id と、その部屋での物の id。ふつうの物・ゴミなら null */
+export function parseGuest(id: string): { owner: string; id: string } | null {
+  const i = id.indexOf('/');
+  return i > 0 ? { owner: id.slice(0, i), id: id.slice(i + 1) } : null;
+}
+
+/** よその部屋の物の、持ち主の部屋（家にない部屋なら undefined） */
+export function guestOwner(id: string): RoomDef | undefined {
+  const g = parseGuest(id);
+  return g ? ROOMS.find((r) => r.id === g.owner) : undefined;
+}
+
 const itemMaps = new WeakMap<RoomDef, Map<string, ItemDef>>();
+/** 物の形と色。よその部屋の物（kids/ball1 など）は、持ち主の部屋の物を引く */
 export function itemOf(room: RoomDef, id: string): ItemDef | undefined {
+  const g = parseGuest(id);
+  if (g) {
+    const owner = g.owner === room.id ? undefined : guestOwner(id);
+    return owner ? itemOf(owner, g.id) : undefined;
+  }
   let m = itemMaps.get(room);
   if (!m) {
     m = new Map(room.items.map((it) => [it.id, it]));
@@ -516,6 +574,7 @@ export function checkRoom(room: RoomDef): string[] {
     else count[sh.kind]++;
     if (!/^#[0-9a-f]{6}$/i.test(it.color)) errors.push(`${it.id} の色が #rrggbb になっていない`);
     if (/^(trash|bird|wind)/.test(it.id)) errors.push(`${it.id}：trash・bird・wind で始まる id はゴミ用`);
+    if (it.id.includes('/')) errors.push(`${it.id}：物の id に「/」は使わない（よその部屋の物の印）`);
   }
 
   // 本棚

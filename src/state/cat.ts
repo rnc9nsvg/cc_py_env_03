@@ -1,6 +1,6 @@
 import { bedRange, DUVET_H, HOOK_OUT, sillRange, spotOf } from '../data/room';
 import { randInt, shuffle } from '../lib/rng';
-import type { Dest, Furniture, RoomDef, RoomState } from '../types';
+import type { Dest, Furniture, RoomDef, RoomState, ShapeId } from '../types';
 import { canSpread, CAT_BODY, clampToFloor, floorRadius, stackIds, storedPose } from './room';
 
 /** 猫のふるまい。時間（ms）と乱数は外から渡す。描画とは分けてある */
@@ -15,6 +15,18 @@ export interface CatConfig {
   dropIntervalMs: number;
   stayMs: number;
   scatter: number;
+}
+
+/** 猫がほかの部屋の物を持ってくる（src/config.ts の cat.carry） */
+export interface CarryConfig {
+  /** 猫が来たときに、ほかの部屋の物を1個持ってくる割合（0 なら持ってこない） */
+  chance: number;
+  /** よその部屋に出ている物が、家じゅうでこの数になったら、もう持ってこない */
+  max: number;
+  /** 持ってくる物の形（猫がくわえられる小さい物） */
+  shapes: readonly ShapeId[];
+  /** 最初の家具に飛び乗ってから、持ってきた物を落とすまで（ms） */
+  dropMs: number;
 }
 
 export interface P3 {
@@ -58,6 +70,21 @@ export interface MessPlan {
   end: number;
   /** ベッドに乗って、布団を乱す時刻（寝室。整えてあった布団に乗ったときだけ） */
   rumpleAt?: number;
+  /**
+   * ほかの部屋から持ってきた物（src/state/house.ts で、来るのが始まったときに決める）。
+   * room の部屋の id の物を、最初の家具に飛び乗ったあと at に、to に落とす（そのときもう、その部屋にしまってなければ持ってこない）
+   */
+  carry?: CarryStep;
+}
+
+/** 猫がほかの部屋から持ってきた物を落とす手順 */
+export interface CarryStep {
+  /** 持ち主の部屋の id */
+  room: string;
+  /** 持ち主の部屋での物の id */
+  id: string;
+  at: number;
+  to: { x: number; y: number; turn: boolean };
 }
 
 const JUMP_HEIGHT = 1.2;
@@ -235,6 +262,17 @@ function frontOf(room: RoomDef, f: Furniture): { face: 'x' | 'y'; plane: number 
 }
 
 /**
+ * 猫が家具 f の上の (cx, cy) あたりから物を落としたら、床のどこに落ちるか（家具の前に散らばる）。r は物の床での大きさ
+ */
+export function dropSpot(room: RoomDef, f: Furniture, cx: number, cy: number, r: number, rng: () => number, cfg: CatConfig): { x: number; y: number } {
+  const front = frontOf(room, f);
+  const out = front.plane + 0.4 + rng() * cfg.scatter;
+  const side = (rng() - 0.5) * 1.2;
+  const [x, y] = front.face === 'x' ? [out, cy + side] : [cx + side, out];
+  return clampToFloor(room, x, y, r);
+}
+
+/**
  * どの家具のどの物を落とすか、いつ・どこに落とすかを決める。落とせる物がなければ null。
  * 物がある家具を cfg.stops の数だけ（重ならないように）選んで、順に飛び乗る。
  * 家具ごとに（本棚なら、さらに段を1つ選んで）、そこから cfg.items の数だけ落とす
@@ -268,15 +306,11 @@ export function planMess(
     const cy = chosen.length ? chosen.reduce((a, c) => a + (c.pose?.y ?? 0), 0) / chosen.length : bd ? (bd.y0 + bd.y1) / 2 : 0;
     if (rumple) rumpleAt = t + cfg.jumpMs;
 
-    const front = frontOf(room, f);
     const firstAt = t + cfg.jumpMs + cfg.firstDropMs;
     chosen.forEach((c, i) => {
-      const out = front.plane + 0.4 + rng() * cfg.scatter;
-      const side = (rng() - 0.5) * 1.2;
-      const [x, y] = front.face === 'x' ? [out, (c.pose?.y ?? cy) + side] : [(c.pose?.x ?? cx) + side, out];
       // 服は、落ちると広がる
       const spread = canSpread(room, c.id);
-      const p = clampToFloor(room, x, y, floorRadius(room, s, c.id, spread));
+      const p = dropSpot(room, f, c.pose?.x ?? cx, c.pose?.y ?? cy, floorRadius(room, s, c.id, spread), rng, cfg);
       steps.push({ id: c.id, stop: stops.length, from: c.from, at: firstAt + i * cfg.dropIntervalMs, to: { ...p, turn: rng() < 0.5, spread } });
     });
     const leaveAt = firstAt + Math.max(0, chosen.length - 1) * cfg.dropIntervalMs + cfg.stayMs;
