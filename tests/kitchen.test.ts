@@ -53,9 +53,10 @@ describe('キッチンの中身', () => {
     expect(KITCHEN.bin.bag).toBeUndefined();
   });
 
-  it('お皿10枚・お椀6個は食器棚（下の2段がお皿で、2か所ずつ5枚まで。上の段がお椀で、2か所に4個まで）', () => {
-    expect(ofShape('plate')).toHaveLength(10);
-    expect(ofShape('bowl')).toHaveLength(6);
+  it('お皿8枚・お椀4個は食器棚（下の2段がお皿で、2か所ずつ5枚まで。上の段がお椀で、2か所に4個まで）', () => {
+    expect(KITCHEN.size).toEqual({ w: 7, d: 7, h: 6.5 });
+    expect(ofShape('plate')).toHaveLength(8);
+    expect(ofShape('bowl')).toHaveLength(4);
     const sts = stacksOf(KITCHEN);
     expect(sts.map((st) => [st.id, st.kind, st.cap, st.furniture])).toEqual([
       ['stack1', 'plate', 5, 'cupboard'],
@@ -70,14 +71,14 @@ describe('キッチンの中身', () => {
     expect(KITCHEN.shapes.plate.nest).toBe(KITCHEN.shapes.plate.h);
   });
 
-  it('鍋2つ・フライパン1つはコンロの口（3か所）、果物4つは果物かご（4か所）、調味料のびん6本は調味料ラック（2段×4か所）', () => {
-    expect(ofShape('pot')).toHaveLength(2);
+  it('鍋1つ・フライパン1つはコンロの口（2か所）、果物3つは果物かご（3か所）、調味料のびん4本は調味料ラック（2段×3か所）', () => {
+    expect(ofShape('pot')).toHaveLength(1);
     expect(ofShape('pan')).toHaveLength(1);
-    expect(spotsOfKind('pan').map((sp) => [sp.id, sp.furniture])).toEqual([1, 2, 3].map((i) => [`burner${i}`, 'stove']));
-    expect(ofKind('fruit').map((it) => it.shape)).toEqual(['apple', 'apple', 'orange', 'banana']);
-    expect(spotsOfKind('fruit').map((sp) => [sp.id, sp.furniture])).toEqual([1, 2, 3, 4].map((i) => [`basket${i}`, 'fruitBasket']));
-    expect(ofShape('bottle')).toHaveLength(6);
-    expect(spotsOfKind('spice').map((sp) => [sp.id, sp.furniture])).toEqual([1, 2, 3, 4, 5, 6, 7, 8].map((i) => [`spice${i}`, 'spiceRack']));
+    expect(spotsOfKind('pan').map((sp) => [sp.id, sp.furniture])).toEqual([1, 2].map((i) => [`burner${i}`, 'stove']));
+    expect(ofKind('fruit').map((it) => it.shape)).toEqual(['apple', 'orange', 'banana']);
+    expect(spotsOfKind('fruit').map((sp) => [sp.id, sp.furniture])).toEqual([1, 2, 3].map((i) => [`basket${i}`, 'fruitBasket']));
+    expect(ofShape('bottle')).toHaveLength(4);
+    expect(spotsOfKind('spice').map((sp) => [sp.id, sp.furniture])).toEqual([1, 2, 3, 4, 5, 6].map((i) => [`spice${i}`, 'spiceRack']));
     // 置き場はこの3種類だけ。床で家具が占めるのは、食器棚とカウンター
     expect(new Set(spotsOf(KITCHEN).map((sp) => sp.kind))).toEqual(new Set(['pan', 'fruit', 'spice']));
     expect(footprints(KITCHEN)).toHaveLength(2);
@@ -87,19 +88,19 @@ describe('キッチンの中身', () => {
     expect(['plate', 'bowl', 'pan', 'fruit', 'spice'].map((k) => kindName(KITCHEN, k as never))).toEqual(['お皿', 'お椀', '鍋・フライパン', '果物', '調味料']);
   });
 
-  it('最初に床に出すのは15個（お皿4・お椀2・鍋かフライパン1・果物2・びん2・ゴミ4）。山は1〜2個。床の物は家具にめり込まず、隠れる所にじかに置かない', () => {
-    expect(startOf(KITCHEN)).toEqual({ plate: 4, bowl: 2, pan: 1, fruit: 2, spice: 2, trash: 4 });
+  it('最初に床に出すのは10個（お皿3・お椀1・鍋かフライパン1・果物1・びん1・ゴミ3）。山は1〜2個。床の物は家具にめり込まず、隠れる所にじかに置かない', () => {
+    expect(startOf(KITCHEN)).toEqual({ plate: 3, bowl: 1, pan: 1, fruit: 1, spice: 1, trash: 3 });
     expect(KITCHEN.pile).toEqual({ count: [1, 2], share: 0.5 });
     for (let seed = 1; seed <= 30; seed++) {
       const s = initialState(KITCHEN, seed);
-      expect(messCount(s)).toBe(15);
+      expect(messCount(s)).toBe(10);
       const out = Object.keys(s.floor).filter((id) => !s.trash[id]);
-      for (const [k, n] of [['plate', 4], ['bowl', 2], ['pan', 1], ['fruit', 2], ['spice', 2]] as const) expect(out.filter((id) => ofKind(k).some((it) => it.id === id))).toHaveLength(n);
-      // しまってある物：お皿6枚・お椀4個は重ねる所に（入る数をこえない）、ほかは置き場に
+      for (const [k, n] of [['plate', 3], ['bowl', 1], ['pan', 1], ['fruit', 1], ['spice', 1]] as const) expect(out.filter((id) => ofKind(k).some((it) => it.id === id))).toHaveLength(n);
+      // しまってある物：お皿5枚・お椀3個は重ねる所に（入る数をこえない）、ほかは置き場に
       const stacked = Object.values(s.stacks ?? {}).flat();
-      expect(stacked).toHaveLength(10);
+      expect(stacked).toHaveLength(8);
       for (const st of stacksOf(KITCHEN)) expect(stackIds(s, st.id).length).toBeLessThanOrEqual(st.cap);
-      expect(Object.keys(s.spots)).toHaveLength(13 - 5);
+      expect(Object.keys(s.spots)).toHaveLength(9 - 3);
       for (const [id, p] of Object.entries(s.floor)) {
         const q = clampToFloor(KITCHEN, p.x, p.y, floorRadius(KITCHEN, s, id));
         expect(Math.hypot(q.x - p.x, q.y - p.y), `${seed} ${id}`).toBeLessThan(1e-6);
@@ -137,7 +138,7 @@ describe('重ねるしまい方（食器棚）', () => {
 
   it('いちばん上に重なる。1つ上の物は、下の物の重ねる高さ（nest）だけ上に乗る。いっぱいなら「full」', () => {
     let s = empty();
-    const ids = ['plate01', 'plate06', 'plate09', 'plate02', 'plate07'];
+    const ids = ['plate01', 'plate06', 'plate08', 'plate02', 'plate07'];
     for (const id of ids) {
       expect(canPlace(KITCHEN, s, id, { at: 'stack', stack: 'stack1' }).ok).toBe(true);
       s = putOnStack(KITCHEN, s, id, 'stack1');
@@ -345,13 +346,13 @@ describe('キッチンの定義のチェック', () => {
   };
 
   it('重ねる所に入りきらない・重ねると段にぶつかる・家具がないなどを知らせる', () => {
-    expect(broken((r) => r.items.push({ id: 'plate11', shape: 'plate', color: '#336699' }, ...Array.from({ length: 10 }, (_, i) => ({ id: `plate${20 + i}`, shape: 'plate' as const, color: '#336699' }))))).toContain('お皿が食器棚に入りきらない');
+    expect(broken((r) => r.items.push({ id: 'plate11', shape: 'plate', color: '#336699' }, ...Array.from({ length: 12 }, (_, i) => ({ id: `plate${20 + i}`, shape: 'plate' as const, color: '#336699' }))))).toContain('お皿が食器棚に入りきらない');
     expect(broken((r) => (r.cupboard!.levels[2]!.cap = 9))).toContain('食器棚の3段目に、お椀を9個重ねると入らない');
     expect(broken((r) => delete r.cupboard)).toContain('お皿があるのに食器棚がない');
     expect(broken((r) => delete r.counter)).toEqual(expect.arrayContaining(['鍋・フライパンがあるのにコンロがない', '果物があるのに果物かごがない']));
     expect(broken((r) => delete r.spiceRack)).toContain('調味料のびんがあるのに調味料ラックがない');
     expect(broken((r) => (r.spiceRack!.z = 1.9))).toContain('カウンターに乗った猫が調味料ラックにぶつかる');
-    expect(broken((r) => (r.counter!.basket.x0 = 4.0))).toContain('コンロと果物かごが重なっている');
+    expect(broken((r) => (r.counter!.basket.x0 = 3.0))).toContain('コンロと果物かごが重なっている');
     expect(broken((r) => (r.seedNo = -1))).toContain('シードをずらす番号（seedNo）は0以上の整数にする');
   });
 });

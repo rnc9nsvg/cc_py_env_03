@@ -11,26 +11,27 @@ describe('data/rooms/living.json（リビング）', () => {
     expect(checkRoom(ROOM)).toEqual([]);
   });
 
-  it('ゴミ屋敷の部屋：本棚4段（1段15冊）・本44冊（全部同じ形）、おもちゃ棚9マス・おもちゃ8個、マグの棚4か所・マグ4個、ソファ3席・クッション3個', () => {
-    expect(ROOM.bookshelf.levels).toHaveLength(4);
-    expect(levelCapacity(ROOM)).toBe(15);
+  it('ゴミ屋敷の部屋（7×7）：本棚3段（1段10冊）・本20冊（全部同じ形）、おもちゃ棚6マス・おもちゃ5個、マグの棚3か所・マグ3個、ソファ2席・クッション2個', () => {
+    expect(ROOM.size).toEqual({ w: 7, d: 7, h: 6.5 });
+    expect(ROOM.bookshelf.levels).toHaveLength(3);
+    expect(levelCapacity(ROOM)).toBe(10);
     const books = ROOM.items.filter((it) => ROOM.shapes[it.shape].kind === 'book');
-    expect(books).toHaveLength(44);
+    expect(books).toHaveLength(20);
     expect(new Set(books.map((b) => b.shape))).toEqual(new Set(['book']));
     const spots = spotsOf(ROOM);
-    expect(spots.filter((s) => s.kind === 'toy')).toHaveLength(9);
-    expect(count(ROOM, 'toy')).toBe(8);
+    expect(spots.filter((s) => s.kind === 'toy')).toHaveLength(6);
+    expect(count(ROOM, 'toy')).toBe(5);
     expect(new Set(ROOM.items.filter((it) => ROOM.shapes[it.shape].kind === 'toy').map((it) => it.shape))).toEqual(new Set(['ball', 'block', 'car']));
-    expect(spots.filter((s) => s.kind === 'mug')).toHaveLength(4);
-    expect(count(ROOM, 'mug')).toBe(4);
-    expect(spots.filter((s) => s.kind === 'cushion')).toHaveLength(3);
-    expect(count(ROOM, 'cushion')).toBe(3);
+    expect(spots.filter((s) => s.kind === 'mug')).toHaveLength(3);
+    expect(count(ROOM, 'mug')).toBe(3);
+    expect(spots.filter((s) => s.kind === 'cushion')).toHaveLength(2);
+    expect(count(ROOM, 'cushion')).toBe(2);
   });
 
-  it('M3 で足した物：窓辺3か所・植木鉢3個、服の棚4マス・服4個（Tシャツ2枚・くつした2足）', () => {
+  it('M3 で足した物：窓辺2か所・植木鉢2個、服の棚4マス・服4個（Tシャツ2枚・くつした2足）', () => {
     const spots = spotsOf(ROOM);
-    expect(spots.filter((s) => s.kind === 'plant')).toHaveLength(3);
-    expect(count(ROOM, 'plant')).toBe(3);
+    expect(spots.filter((s) => s.kind === 'plant')).toHaveLength(2);
+    expect(count(ROOM, 'plant')).toBe(2);
     expect(spots.filter((s) => s.kind === 'cloth')).toHaveLength(4);
     expect(count(ROOM, 'cloth')).toBe(4);
     expect(ROOM.items.filter((it) => it.shape === 'shirt')).toHaveLength(2);
@@ -48,9 +49,9 @@ describe('data/rooms/living.json（リビング）', () => {
     }
   });
 
-  it('最初に床に出すのは70個：本24・おもちゃ6・マグ3・クッション2・植木鉢1・服4・ゴミ30', () => {
+  it('最初に床に出すのは35個：本10・おもちゃ3・マグ2・クッション1・植木鉢1・服2・ゴミ16', () => {
     const { _comment, ...start } = ROOM.start as typeof ROOM.start & { _comment?: string };
-    expect(start).toEqual({ book: 24, toy: 6, mug: 3, cushion: 2, plant: 1, cloth: 4, trash: 30 });
+    expect(start).toEqual({ book: 10, toy: 3, mug: 2, cushion: 1, plant: 1, cloth: 2, trash: 16 });
   });
 
   it('ラグはない（片付けに関係しないので、なくした）', () => {
@@ -101,8 +102,8 @@ describe('data/rooms/living.json（リビング）', () => {
 
   it('家具が重なっていたら知らせる', () => {
     const r = clone();
-    r.sofa = { ...r.sofa, y0: 5.0 };
-    r.mugShelf = { ...r.mugShelf, x0: 6.5 };
+    r.sofa = { ...r.sofa, y0: 4.0 };
+    r.mugShelf = { ...r.mugShelf, x0: 4.5 };
     const errors = checkRoom(r);
     expect(errors.some((e) => e.includes('本棚とソファが重なっている'))).toBe(true);
     expect(errors.some((e) => e.includes('右の壁'))).toBe(true);
@@ -113,7 +114,7 @@ describe('data/rooms/living.json（リビング）', () => {
     r.windowsill = { ...r.windowsill, over: 0.5 };
     expect(checkRoom(r).some((e) => e.includes('右の壁'))).toBe(true);
     r = clone();
-    r.clothShelf = { ...r.clothShelf, x0: 4.0 };
+    r.clothShelf = { ...r.clothShelf, x0: 3.0 };
     expect(checkRoom(r).some((e) => e.includes('おもちゃ棚と服の棚が重なっている'))).toBe(true);
     r = clone();
     r.clothShelf = { ...r.clothShelf, depth: 8.2 };

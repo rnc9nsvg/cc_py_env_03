@@ -464,10 +464,11 @@ describe('服を広げる・たたむ', () => {
   });
 
   it('広げてある服の上に乗っていた物は、たたむと下りる（はみ出していた物は床まで）', () => {
-    let s = placeOnFloor(ROOM, empty(), shirt, 5, 5, false, true);
+    // 家具・猫・ゴミ箱から離れた、床のまんなか
+    let s = placeOnFloor(ROOM, empty(), shirt, 3, 2.8, false, true);
     // 服の角のほう（たたむと服からはずれる所）と、真ん中に乗せる
-    s = placeOnFloor(ROOM, s, toys[0]!, 5.65, 5.55);
-    s = placeOnFloor(ROOM, s, toys[1]!, 5, 5);
+    s = placeOnFloor(ROOM, s, toys[0]!, 3.65, 3.35);
+    s = placeOnFloor(ROOM, s, toys[1]!, 3, 2.8);
     const spreadH = ROOM.shapes.shirt.spread!.h;
     expect(s.floor[toys[0]!]!.z).toBeCloseTo(spreadH, 9);
     expect(s.floor[toys[1]!]!.z).toBeCloseTo(spreadH, 9);

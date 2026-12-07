@@ -84,9 +84,10 @@ describe('寝室の中身', () => {
     }
   });
 
-  it('洋服7着（ワンピース2・シャツ3・ジャケット2）はクローゼットの棒（10着ぶん）。本3冊はナイトテーブルの棚、時計はナイトテーブルの天板', () => {
-    expect(ofKind('garment').map((it) => it.shape)).toEqual(['dress', 'dress', 'blouse', 'blouse', 'blouse', 'jacket', 'jacket']);
-    expect(BEDROOM.closet.slots).toBe(10);
+  it('洋服5着（ワンピース1・シャツ2・ジャケット2）はクローゼットの棒（7着ぶん）。本3冊はナイトテーブルの棚、時計はナイトテーブルの天板', () => {
+    expect(BEDROOM.size).toEqual({ w: 7, d: 7, h: 6.5 });
+    expect(ofKind('garment').map((it) => it.shape)).toEqual(['dress', 'blouse', 'blouse', 'jacket', 'jacket']);
+    expect(BEDROOM.closet.slots).toBe(7);
     expect(ofShape('book')).toHaveLength(3);
     // ナイトテーブルは1段で、本3冊がぴったり入る
     expect(BEDROOM.bookshelf.levels).toHaveLength(1);
@@ -101,14 +102,14 @@ describe('寝室の中身', () => {
     expect(clock[0]!.z).toBeCloseTo(BEDROOM.bookshelf.height, 9);
   });
 
-  it('かばん2つ・帽子2つは壁のフック（4か所）。つるした物は、上の端がフックの高さ', () => {
-    expect(ofKind('bag').map((it) => it.shape)).toEqual(['bag', 'bag', 'hat', 'hat']);
+  it('かばん2つ・帽子1つは壁のフック（3か所）。つるした物は、上の端がフックの高さ', () => {
+    expect(ofKind('bag').map((it) => it.shape)).toEqual(['bag', 'bag', 'hat']);
     const hooks = spotsOfKind('bag');
-    expect(hooks.map((sp) => [sp.id, sp.furniture, sp.hang])).toEqual([1, 2, 3, 4].map((i) => [`hook${i}`, 'hooks', true]));
+    expect(hooks.map((sp) => [sp.id, sp.furniture, sp.hang])).toEqual([1, 2, 3].map((i) => [`hook${i}`, 'hooks', true]));
     let s = empty();
     s = putInSpot(BEDROOM, s, 'bag1', 'hook1');
-    s = putInSpot(BEDROOM, s, 'hat2', 'hook4');
-    for (const id of ['bag1', 'hat2']) {
+    s = putInSpot(BEDROOM, s, 'hat1', 'hook3');
+    for (const id of ['bag1', 'hat1']) {
       const p = storedPose(BEDROOM, s, id)!;
       expect(p.z + BEDROOM.shapes[BEDROOM.items.find((it) => it.id === id)!.shape].h).toBeCloseTo(BEDROOM.hooks.z, 9);
     }
@@ -123,16 +124,16 @@ describe('寝室の中身', () => {
     expect(['pillow', 'plush', 'garment', 'clock', 'bag'].map((k) => kindName(BEDROOM, k as never))).toEqual(['枕', 'ぬいぐるみ', '洋服', '時計', 'かばん・帽子']);
   });
 
-  it('最初に床に出すのは15個（枕1・ぬいぐるみ2・洋服4・本1・時計1・かばんか帽子2・ゴミ4）と、乱れた布団。山は1〜2個。床の物は家具にめり込まず、隠れる所にじかに置かない', () => {
-    expect(startOf(BEDROOM)).toEqual({ pillow: 1, plush: 2, garment: 4, book: 1, clock: 1, bag: 2, trash: 4 });
+  it('最初に床に出すのは10個（枕1・ぬいぐるみ1・洋服3・本1・かばんか帽子1・ゴミ3）と、乱れた布団。山は1〜2個。床の物は家具にめり込まず、隠れる所にじかに置かない', () => {
+    expect(startOf(BEDROOM)).toEqual({ pillow: 1, plush: 1, garment: 3, book: 1, clock: 0, bag: 1, trash: 3 });
     expect(BEDROOM.pile).toEqual({ count: [1, 2], share: 0.5 });
     for (let seed = 1; seed <= 30; seed++) {
       const s = initialState(BEDROOM, seed);
       expect(s.messyBed).toBe(true);
-      expect(Object.keys(s.floor)).toHaveLength(15);
-      expect(messCount(s)).toBe(16);
+      expect(Object.keys(s.floor)).toHaveLength(10);
+      expect(messCount(s)).toBe(11);
       const out = Object.keys(s.floor).filter((id) => !s.trash[id]);
-      for (const [k, n] of [['pillow', 1], ['plush', 2], ['garment', 4], ['book', 1], ['clock', 1], ['bag', 2]] as const) expect(out.filter((id) => ofKind(k).some((it) => it.id === id)), `${seed} ${k}`).toHaveLength(n);
+      for (const [k, n] of [['pillow', 1], ['plush', 1], ['garment', 3], ['book', 1], ['clock', 0], ['bag', 1]] as const) expect(out.filter((id) => ofKind(k).some((it) => it.id === id)), `${seed} ${k}`).toHaveLength(n);
       // 床に出していない洋服は、棒にかけてある（物の並びの順）
       expect(s.rail).toEqual(GARMENTS.filter((id) => !(id in s.floor)));
       for (const [id, p] of Object.entries(s.floor)) {
@@ -185,8 +186,8 @@ describe('クローゼットの棒（ハンガーにかける）', () => {
     s = hangGarment(BEDROOM, s, 'dress1', 0);
     s = hangGarment(BEDROOM, s, 'jacket1', 1);
     s = hangGarment(BEDROOM, s, 'blouse2', 1);
-    s = hangGarment(BEDROOM, s, 'dress2', 0);
-    expect(s.rail).toEqual(['dress2', 'dress1', 'blouse2', 'jacket1']);
+    s = hangGarment(BEDROOM, s, 'blouse1', 0);
+    expect(s.rail).toEqual(['blouse1', 'dress1', 'blouse2', 'jacket1']);
     s.rail!.forEach((id, i) => expect(locate(s, id)).toEqual({ at: 'rail', index: i }));
     const cl = BEDROOM.closet;
     const pitch = (cl.x1 - cl.x0 - cl.side * 2) / cl.slots;
@@ -199,18 +200,18 @@ describe('クローゼットの棒（ハンガーにかける）', () => {
     }
     // 同じ棒の中で並べ替える
     const moved = hangGarment(BEDROOM, s, 'jacket1', 0);
-    expect(moved.rail).toEqual(['jacket1', 'dress2', 'dress1', 'blouse2']);
+    expect(moved.rail).toEqual(['jacket1', 'blouse1', 'dress1', 'blouse2']);
     // 抜くと詰まる。床に下ろしても同じ
-    expect(liftOut(BEDROOM, s, 'dress1').rail).toEqual(['dress2', 'blouse2', 'jacket1']);
+    expect(liftOut(BEDROOM, s, 'dress1').rail).toEqual(['blouse1', 'blouse2', 'jacket1']);
     const down = placeOnFloor(BEDROOM, s, 'dress1', 5, 5);
-    expect(down.rail).toEqual(['dress2', 'blouse2', 'jacket1']);
+    expect(down.rail).toEqual(['blouse1', 'blouse2', 'jacket1']);
     expect(locate(down, 'dress1').at).toBe('floor');
     expect(storedPose(BEDROOM, down, 'jacket1')!.x).toBeCloseTo(cl.x0 + cl.side + pitch * 2.5, 9);
   });
 
   it('いっぱいなら「full」。いっぱいでも、かけてある洋服をかけ直すのはいい', () => {
     const r = JSON.parse(JSON.stringify(BEDROOM)) as typeof BEDROOM;
-    r.closet.slots = 7;
+    r.closet.slots = 5;
     r.items.push({ id: 'dress3', shape: 'dress', color: '#336699' });
     let s = empty();
     GARMENTS.forEach((id, i) => (s = hangGarment(r, s, id, i)));
@@ -222,13 +223,13 @@ describe('クローゼットの棒（ハンガーにかける）', () => {
   it('棒の前で離すと、その位置の順番にかかる。洋服でない物は「kind」で、クローゼットの前の床に落ちる。タップ2回でも置ける', () => {
     let s = empty();
     for (const [i, id] of ['dress1', 'blouse1', 'jacket1', 'blouse2'].entries()) s = hangGarment(BEDROOM, s, id, i);
-    s = placeOnFloor(BEDROOM, s, 'dress2', 5, 5);
+    s = placeOnFloor(BEDROOM, s, 'jacket2', 5, 5);
     s = placeOnFloor(BEDROOM, s, 'bear1', 6, 6);
     const cl = BEDROOM.closet;
     // 2着目と3着目のあいだ
     const xs = railSlots(BEDROOM, s.rail!).map((sl) => sl.x);
     const [X, Y] = P((xs[1]! + xs[2]!) / 2, cl.depth, (cl.board + cl.railZ) / 2);
-    const t = targetAt(BEDROOM, liftOut(BEDROOM, s, 'dress2'), 'dress2', X, Y, CONFIG.feel.snapPx);
+    const t = targetAt(BEDROOM, liftOut(BEDROOM, s, 'jacket2'), 'jacket2', X, Y, CONFIG.feel.snapPx);
     expect(t).toMatchObject({ kind: 'rail', index: 2, ok: true });
     expect(placesOnTap(t)).toBe(true);
     // 棒の真ん中で、くまを離す
@@ -244,7 +245,7 @@ describe('クローゼットの棒（ハンガーにかける）', () => {
 
   it('かけてある洋服は、どれもどこかをさわればつかめる（奥の洋服は、次の洋服からはみ出している所）', () => {
     const s = cleanRoom(3, BEDROOM);
-    expect(s.rail).toHaveLength(7);
+    expect(s.rail).toHaveLength(5);
     const q = railQuad(BEDROOM);
     const xs = q.map((p) => p[0]!);
     const ys = q.map((p) => p[1]!);
@@ -445,7 +446,7 @@ describe('寝室の定義のチェック', () => {
 
   it('家具がない・入りきらない・重なっているなどを知らせる', () => {
     expect(broken((r) => delete r.closet)).toContain('洋服があるのにクローゼットがない');
-    expect(broken((r) => (r.closet!.slots = 6))).toContain('洋服がクローゼットに入りきらない');
+    expect(broken((r) => (r.closet!.slots = 4))).toContain('洋服がクローゼットに入りきらない');
     expect(broken((r) => delete r.bed)).toEqual(expect.arrayContaining(['枕があるのにベッドがない', 'ぬいぐるみがあるのにベッドがない']));
     expect(broken((r) => delete r.hooks)).toContain('かばん・帽子があるのにフックがない');
     expect(broken((r) => delete r.bookshelf!.clockSpots)).toContain('時計があるのにナイトテーブルがない');
