@@ -9,6 +9,7 @@ import type {
   BookshelfDef,
   ClosetDef,
   HooksDef,
+  ItemDef,
   BrickStandDef,
   CounterDef,
   CupboardDef,
@@ -69,6 +70,17 @@ export interface SceneUi {
   wind?: WindPlan | null;
   /** 休んでいる猫が、へそ天でくつろぐ（部屋がきれいで、猫も鳥も（庭は風も）来ていないとき） */
   relax: boolean;
+  /** 持ち主の部屋に戻っていく途中の、よその部屋の物（部屋ボタンへ吸い込まれていく） */
+  homing?: readonly Homing[];
+}
+
+/** 持ち主の部屋に戻っていく、よその部屋の物。from は離したときに物が描かれていた所、to は持ち主の部屋のボタン（どちらも SVG の座標） */
+export interface Homing {
+  item: ItemDef;
+  from: { X: number; Y: number };
+  to: { X: number; Y: number };
+  start: number;
+  dur: number;
 }
 
 const C = {
@@ -1295,6 +1307,27 @@ function tossSvg(room: RoomDef, ui: SceneUi): string {
   return out;
 }
 
+/**
+ * 持ち主の部屋に戻っていく、よその部屋の物。離した所から部屋ボタンのほうへ、少し弧をえがいて飛んで、小さく・薄くなる。
+ * 部屋ボタンは部屋の絵の外（上）にあるので、絵のはしで見えなくなる
+ */
+function homingSvg(room: RoomDef, ui: SceneUi): string {
+  let out = '';
+  for (const h of ui.homing ?? []) {
+    const u = (ui.now - h.start) / h.dur;
+    if (u < 0 || u >= 1) continue;
+    const e = u * u * (3 - 2 * u);
+    const arc = Math.sin(Math.PI * u) * 24;
+    const X = h.from.X + (h.to.X - h.from.X) * e;
+    const Y = h.from.Y + (h.to.Y - h.from.Y) * e - arc;
+    const scale = 1 - 0.6 * e;
+    const alpha = u < 0.75 ? 1 : 1 - (u - 0.75) / 0.25;
+    const face = h.item.shape === 'book' || h.item.shape === 'cushion' ? 'x' : 'y';
+    out += `<g class="dragging" opacity="${alpha.toFixed(2)}" transform="translate(${X.toFixed(1)} ${Y.toFixed(1)}) scale(${scale.toFixed(3)})">${itemSvg(room, h.item, { x: 0, y: 0, z: 0, face, lying: false })}</g>`;
+  }
+  return out;
+}
+
 export function renderScene(room: RoomDef, s: RoomState, ui: SceneUi): string {
   return (
     `<g class="static">${room.outdoor ? gardenStatic(room) + treeSvg(room, ui) : staticRoom(room)}${shadows(room, ui)}</g>` +
@@ -1305,6 +1338,7 @@ export function renderScene(room: RoomDef, s: RoomState, ui: SceneUi): string {
     sparkles(room, ui) +
     labels(room, ui) +
     tossSvg(room, ui) +
+    homingSvg(room, ui) +
     dragSvg(room, s, ui)
   );
 }

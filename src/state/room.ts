@@ -1,5 +1,5 @@
 import { CONFIG } from '../config';
-import { BOOK_GAP, BURNER_H, CAT_H, footprints, innerRange, itemOf, KINDS, railRange, shapeOf, spotOf, spotsOf, stackOf, stacksOf } from '../data/room';
+import { BOOK_GAP, BURNER_H, CAT_H, footprints, innerRange, itemOf, KINDS, parseGuest, railRange, shapeOf, spotOf, spotsOf, stackOf, stacksOf } from '../data/room';
 import { createRng, randInt, shuffle } from '../lib/rng';
 import type { Dest, FloorPos, Kind, Loc, Pose, RoomDef, RoomState, ShapeDef, TrashDef, TrashKind } from '../types';
 
@@ -49,7 +49,18 @@ export function kindOf(room: RoomDef, s: RoomState, id: string): Kind | 'trash' 
   return shapeOf(room, id)?.kind ?? null;
 }
 
-export type PlaceCheck = { ok: true } | { ok: false; reason: 'kind' | 'full' | 'taken' | 'spread' };
+/** away は、よその部屋の物（持ち主の部屋でしかしまえない） */
+export type PlaceCheck = { ok: true } | { ok: false; reason: 'kind' | 'full' | 'taken' | 'spread' | 'away' };
+
+/** よその部屋の物（猫がほかの部屋から持ってきた物。id は「持ち主の部屋/物」）か */
+export function isGuest(id: string): boolean {
+  return parseGuest(id) !== null;
+}
+
+/** 床にある、よその部屋の物 */
+export function guestsOf(s: RoomState): string[] {
+  return Object.keys(s.floor).filter(isGuest);
+}
 
 /** 重ねる所（食器棚）に重ねてある物（下から順に）。excludeId の物は数えない */
 export function stackIds(s: RoomState, stack: string, excludeId?: string): string[] {
@@ -80,6 +91,8 @@ function withSpread(s: RoomState, id: string, on: boolean): RoomState {
 export function canPlace(room: RoomDef, s: RoomState, id: string, dest: Dest): PlaceCheck {
   const sh = shapeOf(room, id);
   if (!sh || isTrash(s, id)) return { ok: false, reason: 'kind' };
+  // よその部屋の物は、この部屋の家具にはしまえない（同じ種類の家具があっても）
+  if (isGuest(id)) return { ok: false, reason: 'away' };
   if (dest.at === 'shelf') {
     if (sh.kind !== 'book' || !room.bookshelf?.levels[dest.level]) return { ok: false, reason: 'kind' };
     const [a, b] = innerRange(room);
@@ -198,6 +211,48 @@ export function putInSpot(room: RoomDef, s: RoomState, id: string, spot: string)
 export function putOnStack(room: RoomDef, s: RoomState, id: string, stack: string): RoomState {
   const next = liftOut(room, s, id);
   return { ...next, stacks: { ...next.stacks, [stack]: [...stackIds(next, stack), id] } };
+}
+
+/**
+ * id の物をしまえる、空いている所（持ち主の部屋に戻すとき）。本はいちばん空いている段のはし、
+ * 置き場・クローゼットの棒は空いている所、重ねる所はいちばん少ない所。どこも空いていなければ null
+ */
+export function homeDest(room: RoomDef, s: RoomState, id: string): Dest | null {
+  const sh = shapeOf(room, id);
+  if (!sh || isGuest(id)) return null;
+  const ok = (d: Dest) => canPlace(room, s, id, d).ok;
+  if (sh.kind === 'book') {
+    const levels = (room.bookshelf?.levels ?? []).map((_, level) => level).filter((level) => ok({ at: 'shelf', level }));
+    const best = levels.sort((a, b) => freeWidth(room, s, b, id) - freeWidth(room, s, a, id) || a - b)[0];
+    return best === undefined ? null : { at: 'shelf', level: best };
+  }
+  if (sh.kind === 'garment') return ok({ at: 'rail' }) ? { at: 'rail' } : null;
+  const st = stacksOf(room)
+    .filter((x) => ok({ at: 'stack', stack: x.id }))
+    .sort((a, b) => stackIds(s, a.id, id).length - stackIds(s, b.id, id).length)[0];
+  if (st) return { at: 'stack', stack: st.id };
+  // 広げてある服も、たたんでしまう
+  const t = withSpread(s, id, false);
+  const sp = spotsOf(room).find((x) => canPlace(room, t, id, { at: 'spot', spot: x.id }).ok);
+  return sp ? { at: 'spot', spot: sp.id } : null;
+}
+
+/** id の物を dest にしまう（本は段の右のはし、洋服は棒の手前のはし）。入るかどうかは canPlace で先に確かめる */
+export function storeAt(room: RoomDef, s: RoomState, id: string, dest: Dest): RoomState {
+  if (dest.at === 'shelf') return insertBook(room, s, id, dest.level, (s.levels[dest.level] ?? []).filter((x) => x !== id).length);
+  if (dest.at === 'rail') return hangGarment(room, s, id, (s.rail ?? []).filter((x) => x !== id).length);
+  if (dest.at === 'stack') return putOnStack(room, s, id, dest.stack);
+  return putInSpot(room, s, id, dest.spot);
+}
+
+/**
+ * id の物を、部屋の空いている所にしまう（よその部屋から持ち主の部屋に戻ってきたとき）。
+ * どこも空いていなければ（まず起きない）、部屋のまんなかの床に置く
+ */
+export function putAway(room: RoomDef, s: RoomState, id: string): RoomState {
+  const dest = homeDest(room, s, id);
+  if (dest) return storeAt(room, s, id, dest);
+  return placeOnFloor(room, s, id, room.size.w / 2, room.size.d / 2, false, false);
 }
 
 /** 重ねる所の index 番目の物の底の高さ（下の物の重ねる高さ nest を足していく） */

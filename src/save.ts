@@ -1,7 +1,7 @@
-import { innerRange, shapeOf, spotOf, stackOf, stacksOf } from './data/room';
+import { innerRange, parseGuest, shapeOf, spotOf, stackOf, stacksOf } from './data/room';
 import { createSavableRng } from './lib/rng';
-import { canSpread, isItem, usedWidth } from './state/room';
-import { makeHome, roomSeed, type Home } from './state/house';
+import { canSpread, isGuest, isItem, usedWidth } from './state/room';
+import { carrySeed, fixAway, makeHome, roomSeed, type Home } from './state/house';
 import { isVisiting, type Visit } from './state/visit';
 import type { RoomDef, RoomState, TrashKind } from './types';
 
@@ -11,6 +11,8 @@ import type { RoomDef, RoomState, TrashKind } from './types';
  * - 閉じているあいだは時間が止まる（開いたら、残り時間も来ている途中の動きも続きから）
  * - 部屋のデータ（data/rooms/*.json・data/shapes.json）が変わった部屋は、その部屋だけシードから作り直す
  * - 中身がおかしい部屋も、その部屋だけ作り直す（こわれた保存でもゲームが止まらないように）
+ * - よその部屋の物（猫がほかの部屋から持ってきた物）は、置いてある部屋の床に「持ち主の部屋/物」の id で入る。持ち主の部屋では、どこにもない。
+ *   作り直した部屋があってずれたら、読み込むときにそろえる（src/state/house.ts の fixAway）。これを足したときに保存の形の版は上げていない（前の保存もそのまま読める）
  */
 
 export const SAVE_KEY = 'katazuke.save';
@@ -26,6 +28,8 @@ interface SavedHome {
   visit: Visit;
   /** 猫か鳥が来るのを決める乱数の続き */
   rng: number;
+  /** 猫がほかの部屋の物を持ってくるかを決める乱数の続き（これを足す前の保存にはない。ないときは、はじめから） */
+  carry?: number;
   birdVisits: number;
   windVisits: number;
   /** 来ている途中の計画のうち、済んだ手順 */
@@ -74,7 +78,16 @@ export function toSave(homes: readonly Home[], current: Home, seed: number, cloc
     homes: Object.fromEntries(
       homes.map((h) => [
         h.room.id,
-        { fp: roomPrint(h.room), state: h.state, visit: h.visit, rng: h.rng.state(), birdVisits: h.birdVisits, windVisits: h.windVisits, done: [...h.done] },
+        {
+          fp: roomPrint(h.room),
+          state: h.state,
+          visit: h.visit,
+          rng: h.rng.state(),
+          carry: h.carryRng.state(),
+          birdVisits: h.birdVisits,
+          windVisits: h.windVisits,
+          done: [...h.done],
+        },
       ]),
     ),
   };
@@ -93,28 +106,46 @@ export function fromSave(data: unknown, rooms: readonly RoomDef[], clock: number
   const reset: RoomDef[] = [];
   const homes = rooms.map((room) => {
     const saved = savedHomes[room.id];
-    const h = saved === undefined ? null : restoreHome(room, saved, shift);
+    const h = saved === undefined ? null : restoreHome(room, saved, shift, roomSeed(seed, room.seedNo), awayIn(savedHomes, room.id));
     if (h) return h;
     // 保存になかった部屋（あとから足した部屋）は、何も言わずに最初から
     if (saved !== undefined) reset.push(room);
     return makeHome(room, roomSeed(seed, room.seedNo));
   });
+  // 最初からにした部屋があると、よその部屋の物の行方がずれるので、そろえる（ダブった物は消して、どこにもない物は持ち主の部屋にしまう）
+  fixAway(homes);
   return { seed, homes, room: Math.max(0, rooms.findIndex((r) => r.id === data.room)), reset };
 }
 
-function restoreHome(room: RoomDef, saved: unknown, shift: number): Home | null {
+/** 保存の中で、ほかの部屋の床によその部屋の物として出ている、部屋 roomId の物の id */
+function awayIn(savedHomes: Obj, roomId: string): Set<string> {
+  const out = new Set<string>();
+  for (const [rid, sh] of Object.entries(savedHomes)) {
+    if (rid === roomId || !isObj(sh) || !isObj(sh.state) || !isObj(sh.state.floor)) continue;
+    for (const id of Object.keys(sh.state.floor)) {
+      const g = parseGuest(id);
+      if (g && g.owner === roomId) out.add(g.id);
+    }
+  }
+  return out;
+}
+
+const rngState = (x: unknown): x is number => typeof x === 'number' && Number.isInteger(x) && x >= 0 && x <= 0xffffffff;
+
+function restoreHome(room: RoomDef, saved: unknown, shift: number, seed: number, away: ReadonlySet<string>): Home | null {
   if (!isObj(saved) || saved.fp !== roomPrint(room)) return null;
-  const { state, visit, rng, birdVisits, windVisits, done } = saved;
-  if (!(typeof rng === 'number' && Number.isInteger(rng) && rng >= 0 && rng <= 0xffffffff)) return null;
+  const { state, visit, rng, carry, birdVisits, windVisits, done } = saved;
+  if (!rngState(rng) || !(carry === undefined || rngState(carry))) return null;
   if (!count(birdVisits) || !count(windVisits)) return null;
   if (!Array.isArray(done) || !done.every((d) => typeof d === 'string')) return null;
-  if (!checkVisit(visit) || checkState(room, state).length > 0) return null;
+  if (!checkVisit(visit) || checkState(room, state, away).length > 0) return null;
   const v = shiftVisit(visit, shift);
   return {
     room,
     state: state as RoomState,
     visit: v,
     rng: createSavableRng(rng),
+    carryRng: createSavableRng(carry ?? carrySeed(seed)),
     birdVisits,
     windVisits,
     done: new Set(shiftDone(done, visit, v)),
@@ -139,6 +170,7 @@ export function shiftVisit(v: Visit, dt: number): Visit {
           stops: p.stops.map((s) => ({ ...s, jumpAt: s.jumpAt + dt, leaveAt: s.leaveAt + dt })),
           steps: p.steps.map((s) => ({ ...s, at: s.at + dt })),
           ...(p.rumpleAt === undefined ? {} : { rumpleAt: p.rumpleAt + dt }),
+          ...(p.carry === undefined ? {} : { carry: { ...p.carry, at: p.carry.at + dt } }),
         },
       };
     }
@@ -196,6 +228,7 @@ export function checkVisit(v: unknown): v is Visit {
     return (
       p3(p.from) &&
       (p.rumpleAt === undefined || num(p.rumpleAt)) &&
+      (p.carry === undefined || (isObj(p.carry) && str(p.carry.room) && str(p.carry.id) && num(p.carry.at) && spot2(p.carry.to))) &&
       arr(p.stops, (s) => isObj(s) && str(s.furniture) && p3(s.spot) && num(s.jumpAt) && num(s.leaveAt)) &&
       arr(p.steps, (s) => isObj(s) && str(s.id) && count(s.stop) && dest(s.from) && num(s.at) && spot2(s.to) && isObj(s.to) && typeof s.to.spread === 'boolean')
     );
@@ -210,14 +243,16 @@ export function checkVisit(v: unknown): v is Visit {
 
 /**
  * 部屋の状態が、その部屋の定義に合っているか。合っていない所を返す（空なら合っている）。
- * 物はどれも、ちょうど1か所（本棚の段・置き場・重ねる所・クローゼットの棒・床のどれか）にあること
+ * 物はどれも、ちょうど1か所（本棚の段・置き場・重ねる所・クローゼットの棒・床のどれか。away にある物は、ほかの部屋の床）にあること。
+ * away は、ほかの部屋の床に、よその部屋の物として出ているこの部屋の物の id（保存の中のほかの部屋から数える）
  */
-export function checkState(room: RoomDef, s: unknown): string[] {
+export function checkState(room: RoomDef, s: unknown, away: ReadonlySet<string> = new Set()): string[] {
   if (!isObj(s)) return ['状態がない'];
   const errors: string[] = [];
   const seen = new Map<string, number>();
   const see = (id: string) => seen.set(id, (seen.get(id) ?? 0) + 1);
-  const kindIs = (id: unknown, k: string) => str(id) && shapeOf(room, id)?.kind === k;
+  // よその部屋の物は、床にだけある（家具にはしまえない）
+  const kindIs = (id: unknown, k: string) => str(id) && !isGuest(id) && shapeOf(room, id)?.kind === k;
 
   // 本棚の段
   const nLevels = room.bookshelf?.levels.length ?? 0;
@@ -288,9 +323,9 @@ export function checkState(room: RoomDef, s: unknown): string[] {
         if (on !== true || !canSpread(room, id) || !isObj(s.floor) || !(id in s.floor)) errors.push(`広げた服 ${id} がおかしい`);
   }
 
-  // 物はどれも、ちょうど1か所に
+  // 物はどれも、ちょうど1か所に（猫がよその部屋に持っていった物は、その部屋の床に）
   for (const it of room.items) {
-    const n = seen.get(it.id) ?? 0;
+    const n = (seen.get(it.id) ?? 0) + (away.has(it.id) ? 1 : 0);
     if (n !== 1) errors.push(`${it.id} が ${n} か所にある`);
   }
   return errors;

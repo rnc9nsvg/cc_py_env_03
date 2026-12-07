@@ -1,12 +1,13 @@
 import { CONFIG } from '../config';
 import { bedRange, DUVET_H, railRange, spotsOf, stacksOf } from '../data/room';
 import { project, unproject, xOnPlaneY, yOnPlaneX, type Pt } from '../iso/project';
-import { boxOf, canPlace, innerRange, isTrash, kindOf, railSlots, rowSlots } from '../state/room';
+import { boxOf, canPlace, innerRange, isGuest, isTrash, kindOf, railSlots, rowSlots } from '../state/room';
 import type { RoomDef, RoomState, Spot, Stack } from '../types';
 
 /** SVG の座標で「どの物をつかむか」「どこに置こうとしているか」を割り出す。描画とは分けてある */
 
-export type Why = 'kind' | 'full' | 'taken' | 'spread';
+/** away は、よその部屋の物（この部屋の家具にはしまえない。持ち主の部屋のボタンへ） */
+export type Why = 'kind' | 'full' | 'taken' | 'spread' | 'away';
 
 export type Target =
   | { kind: 'level'; level: number; index: number; ok: boolean; why?: Why; below: { x: number; y: number } }
@@ -218,8 +219,9 @@ function nearestDest(room: RoomDef, s: RoomState, id: string, X: number, Y: numb
   return near[0] ?? null;
 }
 
-/** その段・置き場・重ねる所が、id の物の種類の場所か（空いているかは見ない） */
+/** その段・置き場・重ねる所が、id の物の種類の場所か（空いているかは見ない）。よその部屋の物は、どこにも合わない */
 function fits(room: RoomDef, s: RoomState, id: string, n: Near): boolean {
+  if (isGuest(id)) return false;
   const k = kindOf(room, s, id);
   if (n.kind === 'level') return k === 'book';
   if (n.kind === 'rail') return k === 'garment';
