@@ -8,7 +8,7 @@ import { clearSave, fromSave, readSave, SAVE_INTERVAL_MS, toSave, writeSave } fr
 import { isSoundOn, play, setSoundOn, unlock } from './sound';
 import { birdPose } from './state/bird';
 import { catPose } from './state/cat';
-import { callNow, makeHouse, tickHome, type Home } from './state/house';
+import { callNow, catRelaxes, makeHouse, tickHome, type Home } from './state/house';
 import { floorPose, fold, hangGarment, insertBook, isClean, isSpread, kindOf, liftOut, locate, makeBed, messCount, placeOnFloor, putInSpot, putOnStack, throwAway } from './state/room';
 import { isVisiting, type Visit, type VisitConfig } from './state/visit';
 import type { Kind, Pose, RoomState, TrashKind } from './types';
@@ -522,6 +522,7 @@ function frame(now: number): void {
       cleanAt,
       tosses,
       binBump,
+      relax: catRelaxes(home),
     });
     renderInfo();
     dirty = false;

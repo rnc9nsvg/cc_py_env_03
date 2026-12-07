@@ -67,6 +67,8 @@ export interface SceneUi {
   binBump: number | null;
   /** 吹いている風（庭）。木をゆらして、舞っている落ち葉を描く */
   wind?: WindPlan | null;
+  /** 休んでいる猫が、へそ天でくつろぐ（部屋がきれいで、猫も鳥も（庭は風も）来ていないとき） */
+  relax: boolean;
 }
 
 const C = {
@@ -834,6 +836,79 @@ function catSvg(p: P3 & { paw: boolean }, resting: boolean, now: number): string
   return `<g class="cat" transform="translate(${X} ${Y}) scale(${k})">${s}</g>`;
 }
 
+/** 猫を、いまの様子で描く：散らかしに来ている／休んでいる（丸くなって寝る）／部屋がきれいなので休んでいる場所でくつろぐ */
+function catAt(room: RoomDef, c: P3 & { paw: boolean }, ui: SceneUi): string {
+  const resting = c.z < 1e-6 && Math.abs(c.x - room.catRest.x) < 1e-6 && Math.abs(c.y - room.catRest.y) < 1e-6;
+  return resting && ui.relax ? relaxCatSvg(c, ui.now) : catSvg(c, resting, ui.now);
+}
+
+/**
+ * CSS で動かす物の、動きの長さと始まり。描き直すたびに動きが最初に戻らないように、いまの時刻（now）からずらして始める
+ * （部屋は、何かが変わったときだけ描き直すので、動きは CSS にまかせる）。lag は、ほかの物とずらす分（ms）
+ */
+function cssLoop(ms: number, now: number, lag = 0): string {
+  return `style="animation-duration:${ms}ms;animation-delay:-${Math.round((now + lag) % ms)}ms"`;
+}
+
+/**
+ * くつろいでいる猫（部屋がきれいなあいだ、休む場所で）。おなかを見せてごろんとした「へそ天」で、足を上げて、
+ * 目を細めている。しっぽがゆっくりゆれて、「Zz」が浮かぶ（どちらも CSS で動かす。src/style.css の .cat-sway・.cat-zz）。
+ * 大きさと置く所は、休んでいる猫と同じ（丸くなった猫とだいたい同じ広さに収める）。丸くなった猫とは逆に、顔を右に向ける
+ */
+function relaxCatSvg(p: P3, now: number): string {
+  const [X, Y] = xy(p.x, p.y, p.z);
+  const k = CONFIG.cat.size;
+  const dark = C.catDark;
+  const line = shade(C.cat, -0.42);
+  const white = '#fff6ea';
+  const o = `stroke="${line}" stroke-width="1.3" stroke-linejoin="round"`;
+  /** 太い線（ふちどりつき）。足やしっぽ */
+  const limb = (d: string, w: number) =>
+    `<path d="${d}" fill="none" stroke="${line}" stroke-width="${w + 2.6}" stroke-linecap="round"/>` + `<path d="${d}" fill="none" stroke="${C.cat}" stroke-width="${w}" stroke-linecap="round"/>`;
+  const tailMs = CONFIG.cat.relaxTailMs;
+  const zzMs = CONFIG.cat.relaxZzMs;
+  let s = '';
+  // しっぽ（体の後ろ。床にのばして、根もとを中心にゆっくりゆれる）
+  s +=
+    `<g transform="translate(25 -5)"><g class="cat-sway" ${cssLoop(tailMs, now)}>` +
+    limb('M0 0 C9 1 17 -2 20 -10', 6) +
+    `<path d="M17.5 -4.5 L20 -10" fill="none" stroke="${dark}" stroke-width="6" stroke-linecap="round"/>` +
+    '</g></g>';
+  // 後ろ足（上にのばす。白い足先）
+  s += limb('M13 -19 L15 -31', 5.4) + limb('M21 -16 L25 -27', 5.4);
+  s += `<ellipse cx="15.3" cy="-32" rx="3.6" ry="3" fill="${white}" ${o}/><ellipse cx="25.4" cy="-28" rx="3.6" ry="3" fill="${white}" ${o}/>`;
+  // 体（あおむけ）。床についている背中のしまと、白いおなか
+  s += `<path d="M-22 -2 C-26 -16 -10 -26 6 -26 C22 -26 31 -16 29 -4 C27 5 -16 6 -22 -2 Z" fill="${C.cat}" ${o}/>`;
+  s += `<path d="M-5 4 q1.5 -4 -.5 -7 M5 4.5 q1.5 -4 -.5 -7 M15 3.5 q1.5 -3.5 -.5 -6" fill="none" stroke="${dark}" stroke-width="2.4" stroke-linecap="round"/>`;
+  s += `<ellipse cx="5" cy="-14" rx="14" ry="8.5" fill="${white}"/>`;
+  // 前足（胸の前で、くの字に曲げる）
+  s += limb('M-9 -18 q-1 -8 4 -10', 4.6) + limb('M-2 -21 q1 -7 6 -8', 4.6);
+  s += `<circle cx="-4.6" cy="-28.4" r="3" fill="${white}" ${o}/><circle cx="4.2" cy="-29.2" r="3" fill="${white}" ${o}/>`;
+  // 頭（少し上を向けて、かたむける）：耳・顔・しま・口のまわりの白・細めた目・ほっぺ・口
+  const hx = -25;
+  const hy = -13;
+  s += `<g transform="rotate(-18 ${hx} ${hy})">`;
+  s += `<path d="M${hx - 12} ${hy - 5} L${hx - 10} ${hy - 20} L${hx - 2} ${hy - 10} Z M${hx + 3} ${hy - 10} L${hx + 11} ${hy - 19} L${hx + 12} ${hy - 4} Z" fill="${C.cat}" ${o}/>`;
+  s += `<path d="M${hx - 9.5} ${hy - 8} L${hx - 9} ${hy - 15} L${hx - 5} ${hy - 10} Z M${hx + 5} ${hy - 10} L${hx + 9} ${hy - 14} L${hx + 9.5} ${hy - 7} Z" fill="#f2b8a8"/>`;
+  s += `<ellipse cx="${hx}" cy="${hy}" rx="13.5" ry="11.5" fill="${C.cat}" ${o}/>`;
+  s += `<path d="M${hx - 3} ${hy - 11} l1 4 M${hx} ${hy - 11.5} l0 4.5 M${hx + 3} ${hy - 11} l-1 4" fill="none" stroke="${dark}" stroke-width="1.8" stroke-linecap="round"/>`;
+  s += `<ellipse cx="${hx}" cy="${hy + 5}" rx="6.5" ry="4.2" fill="${white}"/>`;
+  s += `<path d="M${hx - 8} ${hy} q2.5 -2.6 5 0 M${hx + 3} ${hy} q2.5 -2.6 5 0" fill="none" stroke="${C.ink}" stroke-width="1.5" stroke-linecap="round"/>`;
+  s += `<ellipse cx="${hx - 8}" cy="${hy + 3.5}" rx="2.6" ry="1.5" fill="#f4a7a7" opacity=".75"/><ellipse cx="${hx + 8}" cy="${hy + 3.5}" rx="2.6" ry="1.5" fill="#f4a7a7" opacity=".75"/>`;
+  s += `<path d="M${hx - 1.6} ${hy + 3} L${hx + 1.6} ${hy + 3} L${hx} ${hy + 4.8} Z" fill="#e58a8a"/>`;
+  s += `<path d="M${hx - 3} ${hy + 6} q1.5 1.8 3 0 q1.5 1.8 3 0" fill="none" stroke="${line}" stroke-width=".9" stroke-linecap="round"/>`;
+  s += '</g>';
+  // 「Zz」（頭の上に、2つずつ少しずらして浮かぶ。下で、反転しない所に置く）
+  // 文字（text）ではなく線で描く（Chromium では、動かす text は毎フレーム SVG 全体の layout が走って重いので）
+  const zz = (x: number, y: number, size: number, lag: number) => {
+    const w = +(size * 0.5).toFixed(1);
+    return `<g transform="translate(${x} ${y})"><g class="cat-zz" ${cssLoop(zzMs, now, lag)}><path d="M0 ${-w} H${w} L0 0 H${w}" fill="none" stroke="${C.ink}" stroke-opacity=".7" stroke-width="${+(size * 0.16).toFixed(2)}" stroke-linecap="round" stroke-linejoin="round"/></g></g>`;
+  };
+  // 猫は左右を反転して、顔を右に向ける（ゴミ箱は、休む場所の左手前にあることが多くて、顔が隠れるので）。Zz は反転しない
+  const zzs = zz(-hx + 2, hy - 24, 10, 0) + zz(-hx + 9, hy - 32, 13, zzMs / 2);
+  return `<g class="cat relax" transform="translate(${X} ${Y}) scale(${k})"><g transform="scale(-1 1)">${s}</g>${zzs}</g>`;
+}
+
 /** 鳥。小さいので、画面の上の平らな絵で描く（飛ぶ向きで左右を反転）。羽をぱたぱた動かす */
 function birdSvg(b: P3 & { right: boolean; alpha: number }, now: number): string {
   const [X, Y] = xy(b.x, b.y, b.z);
@@ -1077,7 +1152,7 @@ function scene(room: RoomDef, s: RoomState, ui: SceneUi): Drawable[] {
     {
       box: { x0: c.x + CAT_BODY.x0, y0: c.y + CAT_BODY.y0, z0: c.z, x1: c.x + CAT_BODY.x1, y1: c.y + CAT_BODY.y1, z1: c.z + CAT_BODY.h },
       layer: 2,
-      svg: catSvg(c, c.z < 1e-6 && Math.abs(c.x - room.catRest.x) < 1e-6 && Math.abs(c.y - room.catRest.y) < 1e-6, ui.now),
+      svg: catAt(room, c, ui),
     },
   );
   const bd = ui.bird;

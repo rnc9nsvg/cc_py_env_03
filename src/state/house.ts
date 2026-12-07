@@ -1,7 +1,7 @@
 import { createSavableRng, type SavableRng } from '../lib/rng';
 import type { Pose, RoomDef, RoomState } from '../types';
 import { birdPose } from './bird';
-import { addTrash, initialState, locate, placeOnFloor, rumpleBed, stackIds, storedPose } from './room';
+import { addTrash, initialState, isClean, locate, placeOnFloor, rumpleBed, stackIds, storedPose } from './room';
 import { isVisiting, visitNow, visitTick, type Visit, type VisitConfig } from './visit';
 
 /**
@@ -128,6 +128,14 @@ export function tickHome(h: Home, now: number, cfg: VisitConfig, busyId: string 
   const falls = runSteps(h, now, busyId);
   const changed = apply(h, visitTick(h.room, h.state, h.visit, now, h.rng, cfg, busyId, `bird${h.birdVisits + 1}`, `wind${h.windVisits + 1}`));
   return { falls, changed };
+}
+
+/**
+ * 休んでいる猫が、へそ天でくつろいでいるか：部屋がきれいで、猫も鳥も（庭は風も）来ていないとき。
+ * 片付けた部屋を眺める時間（CONFIG.visit.waitSec）のごほうび。鳥が来たら、まだ散らかっていなくても、いつもの丸まった寝姿に戻る
+ */
+export function catRelaxes(h: Home): boolean {
+  return isClean(h.state) && !isVisiting(h.visit);
 }
 
 /** 「散らかす」ボタン：その部屋に、すぐ猫か鳥（庭は風も）が来る（来ている間は何もしない） */

@@ -263,6 +263,51 @@ h1 span,
   }
 }
 
+/* くつろいでいる猫（部屋がきれいなあいだ）。しっぽがゆっくりゆれて、「Zz」が浮かぶ。
+   部屋を毎フレーム描き直さないように CSS で動かす（長さと始まりは render.ts が style に書く。CONFIG.cat.relaxTailMs・relaxZzMs） */
+.cat-sway {
+  animation: cat-sway 4.8s ease-in-out infinite;
+}
+@keyframes cat-sway {
+  0%,
+  100% {
+    transform: rotate(-10deg);
+  }
+  50% {
+    transform: rotate(12deg);
+  }
+}
+.cat-zz {
+  opacity: 0;
+  animation: cat-zz 3.6s ease-out infinite;
+}
+@keyframes cat-zz {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.6);
+  }
+  20% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 0.8;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(8px, -20px) scale(1.1);
+  }
+}
+/* 動きを減らす設定の人には、止めて見せる（Zz は浮かんだところで止める） */
+@media (prefers-reduced-motion: reduce) {
+  .cat-sway {
+    animation: none;
+  }
+  .cat-zz {
+    animation: none;
+    opacity: 0.8;
+  }
+}
+
 /* SVG の中 */
 .static,
 .free,
