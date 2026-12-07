@@ -228,8 +228,7 @@ describe('床の物が隠れるか', () => {
     expect(hiddenOnFloor(ROOM, ROOM.clothShelf.x0 - 0.15, 0.35, 0.2)).toBe(true);
   });
   it('猫やゴミ箱より手前や、画面の上で離れている所は隠れない', () => {
-    // 猫の真横の手前（c.x + 1.2, c.y）は、7×7 の部屋ではゴミ箱のすぐ奥になるので、少し右奥で
-    expect(hiddenOnFloor(ROOM, c.x + 1.2, c.y - 0.6, 0.2)).toBe(false);
+    expect(hiddenOnFloor(ROOM, c.x + 1.2, c.y, 0.2)).toBe(false);
     expect(hiddenOnFloor(ROOM, c.x - 1.5, c.y + 1.4, 0.2)).toBe(false);
     expect(hiddenOnFloor(ROOM, b.x + 0.9, b.y, 0.2)).toBe(false);
     expect(hiddenOnFloor(ROOM, (ROOM.clothShelf.x0 + ROOM.clothShelf.x1) / 2, ROOM.clothShelf.depth + 0.4, 0.2)).toBe(false);
