@@ -3,12 +3,12 @@
   "name": "庭",
   "seedNo": 3,
   "_comment": "部屋の定義（庭）。物の形と大きさは data/shapes.json。長さの単位は「マス」。x は右の壁（家の外壁）ぞい、y は左の塀ぞい、z は高さ。size.h は家の外壁の高さ。本棚・おもちゃ棚・マグの棚・ソファ・窓辺・服の棚はない",
-  "size": {"w": 8, "d": 8, "h": 4.2},
+  "size": {"w": 7, "d": 7, "h": 4.2},
   "outdoor": {
     "_comment": "外。fenceH は左の塀の高さ。tree は奥の角の木（x・y は幹の真ん中、r は幹の太さ、trunkH は枝葉の真ん中の高さ、crown は枝葉の広がり）。風が吹くと、ここから落ち葉が舞い落ちる。birdGate は鳥が出入りする所（塀の上の空）",
     "fenceH": 1.9,
     "tree": {"x": 0.6, "y": 0.6, "r": 0.2, "trunkH": 3.0, "crown": 1.5},
-    "birdGate": {"x": 0.2, "y": 6.2, "z": 3.2}
+    "birdGate": {"x": 0.2, "y": 5.4, "z": 3.2}
   },
   "brickStand": {
     "_comment": "左の塀ぞいのレンガの台。大きい鉢を1か所に1つずつ",
@@ -29,16 +29,16 @@
     "lowSpots": 4,
     "topSpots": 5
   },
-  "bin": {"_comment": "落ち葉の袋。落ち葉・小枝・葉っぱはここへ", "x": 6.7, "y": 6.8, "r": 0.5, "h": 1.0, "bag": true},
-  "window": {"x0": 5.5, "x1": 7.3, "z0": 1.4, "z1": 3.2},
-  "catRest": {"x": 6.4, "y": 2.0},
-  "maxMess": 30,
+  "bin": {"_comment": "落ち葉の袋。落ち葉・小枝・葉っぱはここへ", "x": 6.0, "y": 6.0, "r": 0.5, "h": 1.0, "bag": true},
+  "window": {"x0": 5.3, "x1": 6.8, "z0": 1.4, "z1": 3.2},
+  "catRest": {"x": 6.0, "y": 2.0},
+  "maxMess": 22,
   "start": {
     "_comment": "部屋を開いたときに床に散らかっている数。trash は落ち葉。pile は散らかし方（山にしないで、全部バラで置く。ゴミは落ち葉だけ）",
     "bigPot": 1,
     "plant": 2,
     "smallPot": 2,
-    "trash": 20
+    "trash": 15
   },
   "pile": {"count": [1, 1], "share": 0, "trashMix": {"fallen": 1}},
   "items": [

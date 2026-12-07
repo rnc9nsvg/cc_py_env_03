@@ -3,7 +3,7 @@
   "name": "寝室",
   "seedNo": 5,
   "_comment": "部屋の定義（寝室）。物の形と大きさは data/shapes.json。長さの単位は「マス」。x は右の壁ぞい、y は左の壁ぞい、z は高さ。seedNo は部屋ごとにシードをずらす番号（部屋を足した順。部屋ボタンの並びとは別）。おもちゃ棚・マグの棚・ソファ・窓辺・服の棚はない",
-  "size": {"w": 10, "d": 10, "h": 6.5},
+  "size": {"w": 7, "d": 7, "h": 6.5},
   "bookshelf": {
     "_comment": "左の壁の、ベッドの頭の手前どなりのナイトテーブル（小さい本棚）。下の棚に本を3冊ぴったり立てる（段の中の幅 = 本の厚み 0.3 × 3 ＋ すき間 0.015 × 2 = 0.93）。clockSpots は天板に目覚まし時計を置く所の数",
     "y0": 3.5,
@@ -30,34 +30,34 @@
   },
   "closet": {
     "_comment": "右の壁ぞいのクローゼット（扉なし）。railZ はハンガーをかける棒の高さ（洋服の上の端）。洋服は棒の奥から詰めて slots 着までかける（1着ぶんの幅 = (x1 − x0 − side × 2) ÷ slots）",
-    "x0": 4.2,
-    "x1": 8.0,
+    "x0": 4.1,
+    "x1": 6.85,
     "depth": 1.0,
     "height": 2.5,
     "side": 0.1,
     "board": 0.1,
     "railZ": 2.2,
-    "slots": 10
+    "slots": 7
   },
   "hooks": {
     "_comment": "左の壁のフック。y0〜y1 に spots か所。z はフックの高さ（かばん・帽子の上の端）",
-    "y0": 5.6,
-    "y1": 8.4,
+    "y0": 4.8,
+    "y1": 6.8,
     "z": 2.1,
-    "spots": 4
+    "spots": 3
   },
-  "bin": {"x": 8.7, "y": 8.7, "r": 0.55, "h": 1.1},
+  "bin": {"x": 6.2, "y": 6.2, "r": 0.55, "h": 1.1},
   "window": {"x0": 1.1, "x1": 3.3, "z0": 2.2, "z1": 4.4},
-  "catRest": {"x": 6.2, "y": 5.4},
+  "catRest": {"x": 4.9, "y": 4.3},
   "start": {
     "_comment": "部屋を開いたときに床に散らかっている数（少しだけ）。bag はかばんか帽子。布団は、はじめは乱れている。pile は山の積み方（山は1〜2個で、半分はバラで置く。ないものは src/config.ts の pile）",
     "pillow": 1,
-    "plush": 2,
-    "garment": 4,
+    "plush": 1,
+    "garment": 3,
     "book": 1,
-    "clock": 1,
-    "bag": 2,
-    "trash": 4
+    "clock": 0,
+    "bag": 1,
+    "trash": 3
   },
   "pile": {"count": [1, 2], "share": 0.5},
   "items": [
@@ -70,16 +70,13 @@
     {"id": "bear2", "shape": "bear", "color": "#e3c08f"},
     {"id": "rabbit1", "shape": "rabbit", "color": "#f2d4dc"},
     {"id": "dress1", "shape": "dress", "color": "#d9667a"},
-    {"id": "dress2", "shape": "dress", "color": "#5a7fc0"},
     {"id": "blouse1", "shape": "blouse", "color": "#f4f1ea"},
     {"id": "blouse2", "shape": "blouse", "color": "#9cc4e4"},
-    {"id": "blouse3", "shape": "blouse", "color": "#e8c35a"},
     {"id": "jacket1", "shape": "jacket", "color": "#4a5a6a"},
     {"id": "jacket2", "shape": "jacket", "color": "#a0703c"},
     {"id": "clock1", "shape": "clock", "color": "#e3584a"},
     {"id": "bag1", "shape": "bag", "color": "#8a5a3a"},
     {"id": "bag2", "shape": "bag", "color": "#4bacc6"},
-    {"id": "hat1", "shape": "hat", "color": "#e3c98f"},
-    {"id": "hat2", "shape": "hat", "color": "#3e5f8a"}
+    {"id": "hat1", "shape": "hat", "color": "#e3c98f"}
   ]
 }

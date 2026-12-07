@@ -228,7 +228,8 @@ describe('床の物が隠れるか', () => {
     expect(hiddenOnFloor(ROOM, ROOM.clothShelf.x0 - 0.15, 0.35, 0.2)).toBe(true);
   });
   it('猫やゴミ箱より手前や、画面の上で離れている所は隠れない', () => {
-    expect(hiddenOnFloor(ROOM, c.x + 1.2, c.y, 0.2)).toBe(false);
+    // 猫の真横の手前（c.x + 1.2, c.y）は、7×7 の部屋ではゴミ箱のすぐ奥になるので、少し右奥で
+    expect(hiddenOnFloor(ROOM, c.x + 1.2, c.y - 0.6, 0.2)).toBe(false);
     expect(hiddenOnFloor(ROOM, c.x - 1.5, c.y + 1.4, 0.2)).toBe(false);
     expect(hiddenOnFloor(ROOM, b.x + 0.9, b.y, 0.2)).toBe(false);
     expect(hiddenOnFloor(ROOM, (ROOM.clothShelf.x0 + ROOM.clothShelf.x1) / 2, ROOM.clothShelf.depth + 0.4, 0.2)).toBe(false);
@@ -464,10 +465,11 @@ describe('服を広げる・たたむ', () => {
   });
 
   it('広げてある服の上に乗っていた物は、たたむと下りる（はみ出していた物は床まで）', () => {
-    let s = placeOnFloor(ROOM, empty(), shirt, 5, 5, false, true);
+    // 家具・猫・ゴミ箱から離れた、床のまんなか
+    let s = placeOnFloor(ROOM, empty(), shirt, 3, 2.8, false, true);
     // 服の角のほう（たたむと服からはずれる所）と、真ん中に乗せる
-    s = placeOnFloor(ROOM, s, toys[0]!, 5.65, 5.55);
-    s = placeOnFloor(ROOM, s, toys[1]!, 5, 5);
+    s = placeOnFloor(ROOM, s, toys[0]!, 3.65, 3.35);
+    s = placeOnFloor(ROOM, s, toys[1]!, 3, 2.8);
     const spreadH = ROOM.shapes.shirt.spread!.h;
     expect(s.floor[toys[0]!]!.z).toBeCloseTo(spreadH, 9);
     expect(s.floor[toys[1]!]!.z).toBeCloseTo(spreadH, 9);

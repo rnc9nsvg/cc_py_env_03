@@ -122,8 +122,8 @@ describe('つかむ物（触った位置から計算する）', () => {
     expect(s.levels.flat()).toContain(behind);
     expect(pickAt(ROOM, s, X, Y, 8, 0)).toBe(behind);
     expect(pickAt(ROOM, s, X, Y, 8, 10)).toBe(topId);
-    // 床の物から離れた本は、floorTol があっても本
-    const far = s.levels[3]![0]!;
+    // 床の物から離れた本（いちばん上の段）は、floorTol があっても本
+    const far = s.levels[s.levels.length - 1]![0]!;
     const [FX, FY] = frontCenter(s, far);
     expect(pickAt(ROOM, s, FX, FY, 8, 10)).toBe(far);
   });
@@ -132,7 +132,7 @@ describe('つかむ物（触った位置から計算する）', () => {
     // 本棚とおもちゃ棚のあいだの角（本棚の手前のはしの本の後ろ）。いまの部屋では床に置くときに押し出されるので、状態を直接作る
     // （家具の大きさを変えて、こういう所ができたときのため）
     const s: RoomState = {
-      levels: [ROOM.items.filter((it) => it.shape === 'book').slice(0, 15).map((it) => it.id), [], [], []],
+      levels: [ROOM.items.filter((it) => it.shape === 'book').slice(0, 10).map((it) => it.id), [], []],
       spots: {},
       floor: { trash1: { x: 0.5, y: 0.5, z: 0, turn: false } },
       trash: { trash1: { id: 'trash1', kind: 'paper', r: 0.2, tint: 0 } },

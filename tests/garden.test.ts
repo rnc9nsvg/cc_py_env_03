@@ -30,7 +30,8 @@ describe('庭の中身', () => {
     expect(checkRoom(GARDEN)).toEqual([]);
     for (const f of ['bookshelf', 'toyShelf', 'mugShelf', 'sofa', 'windowsill', 'clothShelf'] as const) expect(GARDEN[f]).toBeUndefined();
     expect(GARDEN.bin.bag).toBe(true);
-    expect(GARDEN.maxMess).toBe(30);
+    expect(GARDEN.size).toEqual({ w: 7, d: 7, h: 4.2 });
+    expect(GARDEN.maxMess).toBe(22);
   });
 
   it('鉢は大3・中4・小5。大はレンガの台（3か所）、中はひな壇の前の段（4か所）、小はひな壇の奥の段（5か所）', () => {
@@ -77,13 +78,13 @@ describe('庭の中身', () => {
     expect(targetAt(GARDEN, liftOut(GARDEN, s, 'potL1'), 'potL1', X3, Y3, 10)).toMatchObject({ kind: 'spot', spot: brick.id, ok: true });
   });
 
-  it('開いたときは、落ち葉20枚と鉢5個（大1・中2・小2）が床に出ている。ゴミは落ち葉だけで、山にしない', () => {
-    expect(startOf(GARDEN)).toEqual({ bigPot: 1, plant: 2, smallPot: 2, trash: 20 });
+  it('開いたときは、落ち葉15枚と鉢5個（大1・中2・小2）が床に出ている。ゴミは落ち葉だけで、山にしない', () => {
+    expect(startOf(GARDEN)).toEqual({ bigPot: 1, plant: 2, smallPot: 2, trash: 15 });
     for (let seed = 1; seed <= 50; seed++) {
       const s = initialState(GARDEN, seed);
-      expect(messCount(s)).toBe(25);
+      expect(messCount(s)).toBe(20);
       const trash = Object.values(s.trash);
-      expect(trash).toHaveLength(20);
+      expect(trash).toHaveLength(15);
       for (const t of trash) expect(t.kind).toBe('fallen');
       const out = Object.keys(s.floor).filter((id) => !s.trash[id]);
       expect(out.filter((id) => id.startsWith('potL'))).toHaveLength(1);
@@ -200,14 +201,14 @@ describe('庭の風', () => {
     }
   });
 
-  it('庭は、床の物とゴミが30以上なら、散らかっていても来ない（ほかの部屋は20のまま）', () => {
+  it('庭は、床の物とゴミが22以上なら、散らかっていても来ない（ほかの部屋は20のまま）', () => {
     let s = cleanRoom(3, GARDEN);
-    for (let i = 0; i < 29; i++) s = placeOnFloor(GARDEN, { ...s, trash: { ...s.trash, [`trash${i}`]: { id: `trash${i}`, kind: 'fallen', r: 0.4, tint: 0.5 } } }, `trash${i}`, 2 + (i % 5), 2.5 + Math.floor(i / 5));
-    expect(messCount(s)).toBe(29);
+    for (let i = 0; i < 21; i++) s = placeOnFloor(GARDEN, { ...s, trash: { ...s.trash, [`trash${i}`]: { id: `trash${i}`, kind: 'fallen', r: 0.4, tint: 0.5 } } }, `trash${i}`, 2 + (i % 5), 2.5 + Math.floor(i / 5));
+    expect(messCount(s)).toBe(21);
     const due: Visit = { mode: 'rest', at: 0 };
     expect(visitTick(GARDEN, s, due, 0, createRng(1), cfg, null, 'b', 'w').started).toBeDefined();
     s = placeOnFloor(GARDEN, { ...s, trash: { ...s.trash, trashX: { id: 'trashX', kind: 'fallen', r: 0.4, tint: 0.5 } } }, 'trashX', 6, 5);
-    expect(messCount(s)).toBe(30);
+    expect(messCount(s)).toBe(22);
     expect(visitTick(GARDEN, s, due, 0, createRng(1), cfg, null, 'b', 'w').started).toBeUndefined();
     expect(LIVING.maxMess).toBeUndefined();
   });

@@ -40,15 +40,16 @@ describe('家の部屋', () => {
     }
   });
 
-  it('子ども部屋：絵本の本棚2段（1段10冊）・本16冊、おもちゃ棚4列×3段・おもちゃ12個、服の棚2列×3段・服6個。ソファ・マグの棚・窓辺はない', () => {
+  it('子ども部屋（7×7）：絵本の本棚2段（1段10冊）・本12冊、おもちゃ棚3列×3段・おもちゃ9個、服の棚2列×3段・服6個。ソファ・マグの棚・窓辺はない', () => {
     const r = KIDS;
+    expect(r.size).toEqual({ w: 7, d: 7, h: 6 });
     expect(r.bookshelf?.levels).toHaveLength(2);
     expect(levelCapacity(r)).toBe(10);
-    expect(count(r, 'book')).toBe(16);
-    expect([r.toyShelf?.cols, r.toyShelf?.rows]).toEqual([4, 3]);
-    expect(spotCount(r, 'toy')).toBe(12);
-    expect(count(r, 'toy')).toBe(12);
-    for (const sh of ['ball', 'block', 'car']) expect(r.items.filter((it) => it.shape === sh)).toHaveLength(4);
+    expect(count(r, 'book')).toBe(12);
+    expect([r.toyShelf?.cols, r.toyShelf?.rows]).toEqual([3, 3]);
+    expect(spotCount(r, 'toy')).toBe(9);
+    expect(count(r, 'toy')).toBe(9);
+    for (const sh of ['ball', 'block', 'car']) expect(r.items.filter((it) => it.shape === sh)).toHaveLength(3);
     expect([r.clothShelf?.cols, r.clothShelf?.rows]).toEqual([2, 3]);
     expect(spotCount(r, 'cloth')).toBe(6);
     expect(r.items.filter((it) => it.shape === 'shirt')).toHaveLength(3);
@@ -59,13 +60,14 @@ describe('家の部屋', () => {
     expect(count(r, 'mug') + count(r, 'cushion') + count(r, 'plant')).toBe(0);
   });
 
-  it('書斎：本棚5段（1段15冊）・本60冊、マグの棚6か所・マグ6個、窓辺3か所・植木鉢3個、ソファ2席・クッション2個。おもちゃ棚・服の棚はない', () => {
+  it('書斎（7×7）：本棚4段（1段10冊）・本30冊、マグの棚4か所・マグ4個、窓辺3か所・植木鉢3個、ソファ2席・クッション2個。おもちゃ棚・服の棚はない', () => {
     const r = STUDY;
-    expect(r.bookshelf?.levels).toHaveLength(5);
-    expect(levelCapacity(r)).toBe(15);
-    expect(count(r, 'book')).toBe(60);
-    expect(spotCount(r, 'mug')).toBe(6);
-    expect(count(r, 'mug')).toBe(6);
+    expect(r.size).toEqual({ w: 7, d: 7, h: 6.5 });
+    expect(r.bookshelf?.levels).toHaveLength(4);
+    expect(levelCapacity(r)).toBe(10);
+    expect(count(r, 'book')).toBe(30);
+    expect(spotCount(r, 'mug')).toBe(4);
+    expect(count(r, 'mug')).toBe(4);
     expect(spotCount(r, 'plant')).toBe(3);
     expect(count(r, 'plant')).toBe(3);
     expect(spotCount(r, 'cushion')).toBe(2);
@@ -75,9 +77,9 @@ describe('家の部屋', () => {
     expect(count(r, 'toy') + count(r, 'cloth')).toBe(0);
   });
 
-  it('最初に床に出すのは、子ども部屋15個（本4・おもちゃ6・服2・ゴミ3）、書斎14個（本8・マグ2・植木鉢1・ゴミ3）。山は1〜2個', () => {
-    expect(startOf(KIDS)).toEqual({ book: 4, toy: 6, mug: 0, cushion: 0, plant: 0, cloth: 2, trash: 3 });
-    expect(startOf(STUDY)).toEqual({ book: 8, toy: 0, mug: 2, cushion: 0, plant: 1, cloth: 0, trash: 3 });
+  it('最初に床に出すのは、子ども部屋12個（本3・おもちゃ5・服2・ゴミ2）、書斎10個（本6・マグ1・植木鉢1・ゴミ2）。山は1〜2個', () => {
+    expect(startOf(KIDS)).toEqual({ book: 3, toy: 5, mug: 0, cushion: 0, plant: 0, cloth: 2, trash: 2 });
+    expect(startOf(STUDY)).toEqual({ book: 6, toy: 0, mug: 1, cushion: 0, plant: 1, cloth: 0, trash: 2 });
     for (const r of [KIDS, STUDY]) {
       expect(r.pile).toEqual({ count: [1, 2], share: 0.5 });
       for (let seed = 1; seed <= 20; seed++) {
