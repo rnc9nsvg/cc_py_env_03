@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { shapeOf, spotsOf } from '../src/data/room';
+import { ROOMS, shapeOf, spotsOf } from '../src/data/room';
 import { ROOM } from './helpers';
 import { project, unproject, yOnPlaneX } from '../src/iso/project';
-import { addTrash, boxOf, fold, initialState, innerRange, liftOut, placeOnFloor, putInSpot, rowSlots, storedPose } from '../src/state/room';
+import { addTrash, boxOf, floorTops, fold, initialState, innerRange, liftOut, placeOnFloor, putInSpot, rowSlots, storedPose } from '../src/state/room';
 import type { RoomState } from '../src/types';
 import { roomViewBox } from '../src/view/layout';
 import { popMotion, sortDrawables } from '../src/view/render';
@@ -141,6 +141,66 @@ describe('つかむ物（触った位置から計算する）', () => {
     const front = pickAt(ROOM, s, X, Y, 0);
     expect(s.levels[0]).toContain(front);
     expect(pickAt(ROOM, s, X, Y, 8, 10)).toBe(front);
+  });
+
+  it('床の山は、下の物のはみ出している所をさわっても、いちばん上の物をつかむ（上をどかすと、下の物がつかめる）', () => {
+    let s: RoomState = { levels: [[], [], []], spots: {}, floor: {}, trash: {} };
+    s = placeOnFloor(ROOM, s, 'shirt1', 4, 4, false, true);
+    s = placeOnFloor(ROOM, s, 'block1', 4, 4);
+    s = placeOnFloor(ROOM, s, 'ball1', 4, 4);
+    expect(s.floor.ball1!.z).toBeGreaterThan(s.floor.block1!.z);
+    // 広げた服のはし（上の物からはみ出している所）
+    const sp = ROOM.shapes.shirt.spread!;
+    const [EX, EY] = project(4 + sp.w / 2 - 0.1, 4, sp.h);
+    expect(pickAt(ROOM, s, EX, EY, 0)).toBe('ball1');
+    expect(pickAt(ROOM, s, EX, EY, 8, 4)).toBe('ball1');
+    // 積み木の見えている所
+    const b = boxOf(ROOM, s, 'block1')!;
+    const [BX, BY] = project(b.x1 - 0.02, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2);
+    expect(pickAt(ROOM, s, BX, BY, 0)).toBe('ball1');
+    // 少し外れた所（近さで拾うとき）も、いちばん上
+    expect(pickAt(ROOM, s, EX + 4, EY + 4, 8)).toBe('ball1');
+    // 上からどかしていくと、下の物がつかめる
+    s = liftOut(ROOM, s, 'ball1');
+    expect(pickAt(ROOM, s, EX, EY, 0)).toBe('block1');
+    s = liftOut(ROOM, s, 'block1');
+    expect(pickAt(ROOM, s, EX, EY, 0)).toBe('shirt1');
+  });
+
+  it('山が枝分かれしているとき（広げた服の上に2つ）は、上に何も乗っていない物のうち、指に近いほう', () => {
+    let s: RoomState = { levels: [[], [], []], spots: {}, floor: {}, trash: {} };
+    s = placeOnFloor(ROOM, s, 'shirt1', 4, 4, false, true);
+    s = placeOnFloor(ROOM, s, 'ball1', 3.6, 4);
+    s = placeOnFloor(ROOM, s, 'block1', 4.45, 4);
+    expect(s.floor.ball1!.z).toBeGreaterThan(0);
+    expect(s.floor.block1!.z).toBeGreaterThan(0);
+    const sp = ROOM.shapes.shirt.spread!;
+    // 服の奥のはし（どちらにも当たらない所）の、ボールの側と積み木の側
+    expect(pickAt(ROOM, s, ...(project(3.6, 4 - sp.d / 2 + 0.05, sp.h) as [number, number]), 0)).toBe('ball1');
+    expect(pickAt(ROOM, s, ...(project(4.45, 4 - sp.d / 2 + 0.05, sp.h) as [number, number]), 0)).toBe('block1');
+    // じかに当たっている物は、その物
+    const bb = boxOf(ROOM, s, 'block1')!;
+    expect(pickAt(ROOM, s, ...(project((bb.x0 + bb.x1) / 2, (bb.y0 + bb.y1) / 2, bb.z1) as [number, number]), 0)).toBe('block1');
+  });
+
+  it('どの部屋も、開いたときにどこをさわっても、つかむ床の物は上に何も乗っていない物', () => {
+    for (const room of ROOMS) {
+      const corners = [project(0, 0, 0), project(room.size.w, 0, 0), project(0, room.size.d, 0), project(room.size.w, room.size.d, 0), project(0, 0, 3)];
+      const xs = corners.map((c) => c[0]);
+      const ys = corners.map((c) => c[1]);
+      for (const seed of [1, 2, 3, 4, 5]) {
+        const s = initialState(room, seed);
+        let picked = 0;
+        for (let X = Math.min(...xs); X <= Math.max(...xs); X += 5)
+          for (let Y = Math.min(...ys); Y <= Math.max(...ys); Y += 5) {
+            const id = pickAt(room, s, X, Y, 8, 4);
+            if (!id || !(id in s.floor)) continue;
+            picked++;
+            expect(floorTops(room, s, id), `${room.id} ${seed} ${X} ${Y}`).toEqual([id]);
+          }
+        expect(picked, `${room.id} ${seed}`).toBeGreaterThan(0);
+      }
+    }
   });
 });
 

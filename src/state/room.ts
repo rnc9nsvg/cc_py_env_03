@@ -385,6 +385,42 @@ export function boxOf(room: RoomDef, s: RoomState, id: string): Box | null {
 /** 床の上で、これより広く重なっていたら上に乗る（角がかすっただけなら乗らない）（マス） */
 const STACK_OVERLAP = 0.04;
 
+/** 床の物の箱 a が、b の上に乗っているか（じかに、か、間にほかの物をはさんで。床の上で重なっていて、a の底が b の上の面より上） */
+function restsOn(a: Box, b: Box): boolean {
+  const ox = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
+  const oy = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
+  return ox > STACK_OVERLAP && oy > STACK_OVERLAP && a.z0 >= b.z1 - 1e-6;
+}
+
+/**
+ * 床の山で、id の物の上に乗っている物を上へたどって、上に何も乗っていない物を返す（山のいちばん上の物。枝分かれしていれば2つ以上）。
+ * id の上に何も乗っていなければ [id]。床の物でなければ [id]
+ */
+export function floorTops(room: RoomDef, s: RoomState, id: string): string[] {
+  if (!(id in s.floor)) return [id];
+  const boxes: [string, Box][] = [];
+  for (const k of Object.keys(s.floor)) {
+    const b = boxOf(room, s, k);
+    if (b) boxes.push([k, b]);
+  }
+  const boxOfId = new Map(boxes);
+  const seen = new Set([id]);
+  const queue = [id];
+  const tops: string[] = [];
+  while (queue.length) {
+    const k = queue.shift() as string;
+    const b = boxOfId.get(k);
+    const up = b ? boxes.filter(([o, ob]) => o !== k && restsOn(ob, b)).map(([o]) => o) : [];
+    if (!up.length) tops.push(k);
+    for (const o of up)
+      if (!seen.has(o)) {
+        seen.add(o);
+        queue.push(o);
+      }
+  }
+  return tops;
+}
+
 /**
  * 床の (x, y) に id の物を置いたら、どの高さに乗るか。下に重なる床の物のうち、いちばん上の面の高さ（なければ 0）。
  * id の物そのものは数えない

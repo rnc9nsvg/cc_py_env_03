@@ -1,7 +1,7 @@
 import { CONFIG } from '../config';
 import { bedRange, DUVET_H, railRange, spotsOf, stacksOf } from '../data/room';
 import { project, unproject, xOnPlaneY, yOnPlaneX, type Pt } from '../iso/project';
-import { boxOf, canPlace, innerRange, isGuest, isTrash, kindOf, railSlots, rowSlots } from '../state/room';
+import { boxOf, canPlace, floorTops, innerRange, isGuest, isTrash, kindOf, railSlots, rowSlots } from '../state/room';
 import type { RoomDef, RoomState, Spot, Stack } from '../types';
 
 /** SVG の座標で「どの物をつかむか」「どこに置こうとしているか」を割り出す。描画とは分けてある */
@@ -181,25 +181,58 @@ function topOfStack(s: RoomState, id: string): string {
 }
 
 /**
+ * 床の山の途中の物なら、その上に乗っている物を上へたどって、上に何も乗っていない物（山のどこをさわっても、いちばん上を取る）。
+ * 山が枝分かれしていたら、指（画面の (X, Y)）にいちばん近い物。指が当たっている物があれば、そのうちいちばん手前の物
+ */
+function topOfPile(room: RoomDef, s: RoomState, id: string, X: number, Y: number): string {
+  const tops = floorTops(room, s, id);
+  if (tops.length === 1) return tops[0] as string;
+  const p = unproject(X, Y, 0);
+  let best = id;
+  let bestGap = Infinity;
+  let bestT = -Infinity;
+  for (const t of tops) {
+    const b = boxOf(room, s, t);
+    if (!b) continue;
+    // frontHit と同じ直線で、箱をどれだけ広げれば当たるか（当たっていれば 0）。同じなら手前の物
+    const tin = Math.max(b.x0 - p.x, b.y0 - p.y, b.z0);
+    const tout = Math.min(b.x1 - p.x, b.y1 - p.y, b.z1);
+    const gap = Math.max(0, (tin - tout) / 2);
+    if (gap < bestGap - 1e-9 || (Math.abs(gap - bestGap) <= 1e-9 && tout > bestT)) {
+      best = t;
+      bestGap = gap;
+      bestT = tout;
+    }
+  }
+  return best;
+}
+
+/** 床の物なら山のいちばん上、重ねた物なら重ねたいちばん上 */
+function topOf(room: RoomDef, s: RoomState, id: string, X: number, Y: number): string {
+  return s.floor[id] ? topOfPile(room, s, id, X, Y) : topOfStack(s, id);
+}
+
+/**
  * 画面の (X, Y) から見て、いちばん手前にある物。
  * ぴったり当たる物がなければ、箱を tol（SVG の px）だけ広げてもう一度調べる。
  * floorTol（SVG の px）を渡すと、床の物を先にする：ぴったり当たったのが棚などにしまってある物でも、
  * それより手前の床の物が floorTol の近さにあれば、床の物をつかむ（スマホで床の物から指が少しずれて、後ろの本に当たっても）
- * 食器棚に重ねた物に当たったら、そこのいちばん上の物を返す
+ * 食器棚に重ねた物に当たったら、そこのいちばん上の物を返す。
+ * 床の山の途中の物に当たったら、山のいちばん上の物を返す（topOfPile。下の物は、上の物をどかすまで取れない）
  */
 export function pickAt(room: RoomDef, s: RoomState, X: number, Y: number, tol: number, floorTol = 0): string | null {
   const floor = Object.keys(s.floor);
   const all = [...s.levels.flat(), ...Object.values(s.spots), ...Object.values(s.stacks ?? {}).flat(), ...(s.rail ?? []), ...floor];
   const exact = frontHit(room, s, all, X, Y, 0);
-  if (exact && s.floor[exact.id]) return exact.id;
+  if (exact && s.floor[exact.id]) return topOfPile(room, s, exact.id, X, Y);
   if (floorTol > 0) {
     const f = frontHit(room, s, floor, X, Y, floorTol / CONFIG.view.unitPx);
     // 棚の物の後ろ（見えない所）にある床の物は選ばない
-    if (f && (!exact || f.t > exact.t)) return f.id;
+    if (f && (!exact || f.t > exact.t)) return topOfPile(room, s, f.id, X, Y);
   }
   if (exact) return topOfStack(s, exact.id);
   const near = frontHit(room, s, all, X, Y, tol / CONFIG.view.unitPx);
-  return near ? topOfStack(s, near.id) : null;
+  return near ? topOf(room, s, near.id, X, Y) : null;
 }
 
 type Near =
