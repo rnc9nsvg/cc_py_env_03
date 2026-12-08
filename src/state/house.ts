@@ -1,6 +1,6 @@
 import { guestId, itemOf, parseGuest } from '../data/room';
 import { createSavableRng, type SavableRng } from '../lib/rng';
-import type { Pose, RoomDef, RoomState } from '../types';
+import type { Pose, RoomDef, RoomState, ShapeId } from '../types';
 import { birdPose } from './bird';
 import { dropSpot, type CarryConfig } from './cat';
 import { addTrash, floorRadius, guestsOf, initialState, isClean, liftOut, locate, placeOnFloor, putAway, rumpleBed, stackIds, storedPose } from './room';
@@ -99,12 +99,26 @@ function storedTop(s: RoomState, id: string): boolean {
   return l.at === 'shelf' || l.at === 'spot' || l.at === 'rail';
 }
 
-/** 猫が部屋 h に持ってこられる、ほかの部屋の物（見ている部屋・庭からは持っていかない） */
+/**
+ * 部屋 h に、owner の部屋の shape の物を持ってきたら、どの部屋の物か見分けがつかなくなるか。
+ * h にもともと同じ種類の物がある（リビングと子ども部屋のボールなど）か、
+ * ほかの部屋（owner でない部屋）から来た同じ種類の物が、もう h の床に出ているとき
+ */
+function mixesIn(h: Home, owner: string, shape: ShapeId): boolean {
+  if (h.room.items.some((it) => it.shape === shape)) return true;
+  return guestsOf(h.state).some((gid) => parseGuest(gid)?.owner !== owner && itemOf(h.room, gid)?.shape === shape);
+}
+
+/**
+ * 猫が部屋 h に持ってこられる、ほかの部屋の物（見ている部屋・庭からは持っていかない）。
+ * 持ってきたら見分けがつかなくなる物（mixesIn）は持ってこない
+ */
 export function carryable(h: Home, house: HouseCtx, cfg: CarryConfig): { home: Home; id: string }[] {
   const out: { home: Home; id: string }[] = [];
   for (const o of house.homes) {
     if (o === h || o === house.viewing || o.room.outdoor) continue;
-    for (const it of o.room.items) if (cfg.shapes.includes(it.shape) && storedTop(o.state, it.id)) out.push({ home: o, id: it.id });
+    for (const it of o.room.items)
+      if (cfg.shapes.includes(it.shape) && storedTop(o.state, it.id) && !mixesIn(h, o.room.id, it.shape)) out.push({ home: o, id: it.id });
   }
   return out;
 }

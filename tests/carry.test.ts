@@ -3,7 +3,7 @@ import { CONFIG } from '../src/config';
 import { guestId, guestOwner, itemOf, LIVING, parseGuest, ROOMS, shapeOf, spotsOf } from '../src/data/room';
 import { checkState, checkVisit, fromSave, toSave, type SaveData } from '../src/save';
 import { awayCount, callNow, carryable, fixAway, makeHome, makeHouse, runSteps, sendHome, tickHome, type Home, type HouseCtx } from '../src/state/house';
-import { canPlace, guestsOf, homeDest, isClean, isGuest, liftOut, locate, messCount, placeOnFloor, putAway, type PlaceCheck } from '../src/state/room';
+import { canPlace, guestsOf, homeDest, isClean, isGuest, liftOut, locate, makeBed, messCount, placeOnFloor, putAway, throwAway, type PlaceCheck } from '../src/state/room';
 import type { VisitConfig } from '../src/state/visit';
 import type { RoomDef } from '../src/types';
 import { project } from '../src/iso/project';
@@ -30,6 +30,22 @@ function finishVisit(h: Home, from: number, ctx: HouseCtx): void {
   const v = h.visit;
   const end = v.mode === 'cat' || v.mode === 'bird' || v.mode === 'wind' ? v.plan.end : from;
   for (let t = from; t <= end + 50; t += 50) tickHome(h, t, cfg, null, ctx);
+}
+
+/** 猫・鳥（庭は風）が来ているところか */
+function isVisitingNow(h: Home): boolean {
+  return h.visit.mode === 'cat' || h.visit.mode === 'bird' || h.visit.mode === 'wind';
+}
+
+/** 部屋 h を全部片付ける（よその部屋の物は持ち主の部屋へ、ゴミは捨てて、物は空いている所へ。布団も整えて、水たまりも消す） */
+function tidy(homes: readonly Home[], h: Home): void {
+  for (const gid of guestsOf(h.state)) sendHome(homes, h, gid);
+  for (const id of Object.keys(h.state.floor)) {
+    if (h.state.trash[id]) h.state = throwAway(h.room, h.state, id);
+    else h.state = putAway(h.room, liftOut(h.room, h.state, id), id);
+  }
+  h.state = makeBed(h.state);
+  if (h.state.spills) h.state = { ...h.state, spills: {} };
 }
 
 /** 家じゅうで、どの物もちょうど1か所にある（持ち主の部屋か、よその部屋の床に） */
@@ -169,6 +185,73 @@ describe('部屋をまたいで散らかる（猫がほかの部屋の物を持�
     src.state = placeOnFloor(src.room, src.state, v.plan.carry.id, 3.5, 4.5);
     expect(runSteps(study, v.plan.carry.at, null, { homes: clean, viewing: clean[0]! }).some((f) => f.carried)).toBe(false);
     expect(locate(src.state, v.plan.carry.id).at).toBe('floor');
+  });
+
+  it('同じ種類の物がもともとある部屋には持ってこない（リビングと子ども部屋のあいだで、ボール・積み木・ミニカー・くつしたは運ばない）', () => {
+    const homes = cleanHouse(20);
+    const shape = (h: Home, id: string) => itemOf(h.room, id)?.shape;
+    for (const h of homes) {
+      if (h.room.outdoor) continue;
+      const own = new Set(h.room.items.map((it) => it.shape));
+      const cands = carryable(h, { homes, viewing: null }, carry);
+      for (const c of cands) expect(own.has(shape(c.home, c.id)!), `${c.home.room.id}/${c.id} → ${h.room.id}`).toBe(false);
+      // ほかの部屋から持ってこられる物は、まだある
+      expect(cands.length, h.room.id).toBeGreaterThan(0);
+    }
+    const living = homes[0]!;
+    const kids = homes[1]!;
+    for (const c of carryable(living, { homes, viewing: null }, carry)) expect(c.home).not.toBe(kids);
+    for (const c of carryable(kids, { homes, viewing: null }, carry)) expect(c.home).not.toBe(living);
+    // 書斎には、リビングのボールも子ども部屋のボールも持ってこられる
+    const study = homes[2]!;
+    const owners = new Set(carryable(study, { homes, viewing: null }, carry).filter((c) => shape(c.home, c.id) === 'ball').map((c) => c.home.room.id));
+    expect(owners).toEqual(new Set(['living', 'kids']));
+  });
+
+  it('ほかの部屋から来た同じ種類の物がもう出ている部屋には、別の部屋のその種類の物を持ってこない（同じ持ち主の物なら持ってくる）', () => {
+    const homes = cleanHouse(21);
+    const [living, kids, study] = homes as [Home, Home, Home];
+    const ball = kids.room.items.find((it) => it.shape === 'ball')!.id;
+    kids.state = liftOut(kids.room, kids.state, ball);
+    study.state = placeOnFloor(study.room, study.state, guestId('kids', ball), 2, 4);
+    const balls = carryable(study, { homes, viewing: null }, carry).filter((c) => itemOf(c.home.room, c.id)?.shape === 'ball');
+    expect(balls.length).toBeGreaterThan(0);
+    for (const c of balls) expect(c.home).toBe(kids);
+    // ほかの種類は、リビングからも持ってこられる
+    expect(carryable(study, { homes, viewing: null }, carry).some((c) => c.home === living)).toBe(true);
+  });
+
+  it('家全体で30分進めても、同じ種類の物がもともとある部屋に、よその部屋の物が来ない。同じ部屋に、同じ種類のちがう部屋の物が並ばない', () => {
+    // 見る部屋を1分ごとに変えて、見ている部屋を10秒ごとに全部片付ける（よその部屋の物も戻す）。持ってくる割合はふだんどおり
+    const play: VisitConfig = { ...cfg, carry: CONFIG.cat.carry };
+    let carried = 0;
+    for (const seed of [1, 2, 3]) {
+      const homes = makeHouse(ROOMS, seed);
+      for (const h of homes) h.state = cleanRoom(seed, h.room);
+      let before = new Set<string>();
+      for (let t = 0; t <= 30 * 60_000; t += 250) {
+        const viewing = homes[Math.floor(t / 60_000) % 5]!;
+        const ctx: HouseCtx = { homes, viewing };
+        for (const h of homes) tickHome(h, t, play, null, ctx);
+        const now = new Set<string>();
+        for (const h of homes) {
+          const shapes = new Map<string, string>();
+          for (const gid of guestsOf(h.state)) {
+            now.add(`${h.room.id}:${gid}`);
+            const sh = itemOf(h.room, gid)!.shape;
+            expect(h.room.items.some((it) => it.shape === sh), `${seed} ${t} ${h.room.id} ${gid}`).toBe(false);
+            const owner = parseGuest(gid)!.owner;
+            expect(shapes.get(sh) ?? owner, `${seed} ${t} ${h.room.id} ${gid}`).toBe(owner);
+            shapes.set(sh, owner);
+          }
+        }
+        for (const k of now) if (!before.has(k)) carried++;
+        before = now;
+        if (t % 10_000 === 0 && !isVisitingNow(viewing)) tidy(homes, viewing);
+      }
+    }
+    // 持ってくるのが、ちゃんと起きている
+    expect(carried).toBeGreaterThan(30);
   });
 
   it('庭には持ってこないし、庭の物も持っていかない。chance が 0 なら持ってこない', () => {
