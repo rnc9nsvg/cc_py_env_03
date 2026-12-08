@@ -2,6 +2,7 @@ import type { RoomDef, RoomState } from '../types';
 import { planBird, type BirdConfig, type BirdPlan } from './bird';
 import { planMess, type CarryConfig, type CatConfig, type MessPlan } from './cat';
 import { isClean, messCount } from './room';
+import type { SpillConfig } from './spill';
 import { planWind, type WindConfig, type WindPlan } from './wind';
 
 /**
@@ -24,6 +25,8 @@ export interface VisitConfig {
   wind?: WindConfig;
   /** 猫がほかの部屋の物を持ってくる（ないときは持ってこない。家全体で時間を進めるとき（src/state/house.ts）だけ効く） */
   carry?: CarryConfig;
+  /** 猫が落としたマグ・びんから、こぼれる（ないときはこぼれない。src/state/house.ts で時間を進めるときに効く） */
+  spill?: SpillConfig;
   /** 来るのを猫か鳥か風に決める（確かめる用。風は木がある部屋だけ） */
   who?: 'cat' | 'bird' | 'wind';
 }

@@ -7,7 +7,7 @@ import { CONFIG } from './config';
  * 「音」ボタンで消せる（ブラウザに覚えておく）
  */
 
-export type SoundName = 'put' | 'floor' | 'bin' | 'drop' | 'fold' | 'leaf' | 'dish';
+export type SoundName = 'put' | 'floor' | 'bin' | 'drop' | 'fold' | 'leaf' | 'dish' | 'wipe';
 
 const KEY = 'katazuke.sound';
 
@@ -171,6 +171,12 @@ export function makeSound(c: BaseAudioContext, out: AudioNode, noise: AudioBuffe
         tone('triangle', p.freq * k * 1.52, p.freq * k * 1.5, p.gain * g * 0.3, dur * 0.35, at);
         hiss('highpass', 5000, 0.7, p.gain * g * 0.5, 0.012, 0.001, at);
       }
+      break;
+    case 'wipe':
+      // キュッ：ふきんが床にこすれて止まる、上がっていく短い音（2つ目は少し高く、短く）と、こすれるザッ
+      tone('triangle', p.freq, p.freq * 1.7, p.gain, dur * 0.6);
+      tone('sine', p.freq * 1.7, p.freq * 2.1, p.gain * 0.6, dur * 0.45, t + dur * 0.5);
+      hiss('bandpass', p.freq * 2.5, 1.4, p.gain * 0.35, dur * 0.5, 0.01);
       break;
   }
 }

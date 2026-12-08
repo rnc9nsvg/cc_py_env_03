@@ -4,6 +4,7 @@ import type { Pose, RoomDef, RoomState } from '../types';
 import { birdPose } from './bird';
 import { dropSpot, type CarryConfig } from './cat';
 import { addTrash, floorRadius, guestsOf, initialState, isClean, liftOut, locate, placeOnFloor, putAway, rumpleBed, stackIds, storedPose } from './room';
+import { maybeSpill, type SpillConfig } from './spill';
 import { isVisiting, visitNow, visitTick, type Visit, type VisitConfig } from './visit';
 
 /**
@@ -22,6 +23,8 @@ export interface Home {
   rng: SavableRng;
   /** 猫がほかの部屋の物を持ってくるかを決める乱数（部屋ごと。猫か鳥が来るのを決める乱数とは別にして、来る順番は変えない） */
   carryRng: SavableRng;
+  /** 猫が落としたマグ・びんからこぼれるか・水たまりの形を決める乱数（部屋ごと。ほかの乱数とは別にして、来る順番などは変えない） */
+  spillRng: SavableRng;
   /** 鳥が来た回数（鳥が置くゴミの id に使う） */
   birdVisits: number;
   /** 風が吹いた回数（風で落ちる落ち葉の id に使う） */
@@ -48,6 +51,11 @@ export function carrySeed(seed: number): number {
   return (seed ^ 0x2c1b3c6d) >>> 0;
 }
 
+/** 部屋ごとの、こぼれるかを決める乱数のシード */
+export function spillSeed(seed: number): number {
+  return (seed ^ 0x7f4a7c15) >>> 0;
+}
+
 export function makeHome(room: RoomDef, seed: number): Home {
   return {
     room,
@@ -55,6 +63,7 @@ export function makeHome(room: RoomDef, seed: number): Home {
     visit: { mode: 'rest' },
     rng: createSavableRng(seed ^ 0x5bd1e995),
     carryRng: createSavableRng(carrySeed(seed)),
+    spillRng: createSavableRng(spillSeed(seed)),
     birdVisits: 0,
     windVisits: 0,
     done: new Set(),
@@ -74,6 +83,8 @@ export interface Fall {
   leaf?: boolean;
   /** 猫がほかの部屋から持ってきた物（見ている部屋なら「猫が◯◯の◯◯を持ってきた」と出す） */
   carried?: boolean;
+  /** 落ちた物からこぼれた水たまりの id（見ている部屋なら、物が床に着いてから広がる） */
+  spill?: string;
 }
 
 /** 家じゅうで、よその部屋に出ている物の数 */
@@ -122,9 +133,10 @@ function planCarry(h: Home, house: HouseCtx, cfg: VisitConfig): void {
 /**
  * 猫と鳥の計画のうち、now までに時刻が来た手順を部屋に当てはめる（物を床に落とす・ゴミを置く）。
  * もうそこに無い物や、busyId の物（指でつまんでいる物）は落とさない。
- * house を渡すと、猫がほかの部屋から持ってきた物も落とす（そのとき、持ち主の部屋からその物がなくなる）
+ * house を渡すと、猫がほかの部屋から持ってきた物も落とす（そのとき、持ち主の部屋からその物がなくなる）。
+ * spill を渡すと、猫が落としたマグ・びんから、こぼれることがある（床に水たまりができる）
  */
-export function runSteps(h: Home, now: number, busyId: string | null, house?: HouseCtx): Fall[] {
+export function runSteps(h: Home, now: number, busyId: string | null, house?: HouseCtx, spill?: SpillConfig): Fall[] {
   const falls: Fall[] = [];
   const v = h.visit;
   if (v.mode === 'cat') {
@@ -170,7 +182,12 @@ export function runSteps(h: Home, now: number, busyId: string | null, house?: Ho
       if (!from) continue;
       // 服は広がって落ちる
       h.state = placeOnFloor(h.room, h.state, st.id, st.to.x, st.to.y, st.to.turn, st.to.spread);
-      falls.push({ id: st.id, from });
+      // マグ・びんは、こぼれることがある
+      const sp = spill ? maybeSpill(h.room, h.state, st.id, h.spillRng, spill) : null;
+      if (sp?.spill) {
+        h.state = sp.state;
+        falls.push({ id: st.id, from, spill: sp.spill });
+      } else falls.push({ id: st.id, from });
     }
   }
   if (v.mode === 'bird') {
@@ -215,7 +232,7 @@ function apply(h: Home, r: { visit: Visit; started?: Visit }, cfg: VisitConfig, 
  */
 export function tickHome(h: Home, now: number, cfg: VisitConfig, busyId: string | null, house?: HouseCtx): { falls: Fall[]; changed: boolean } {
   // 先に手順を当てはめる（しばらく時間が飛んで、来るのが終わる時刻を過ぎていても、落とす分は落とす）
-  const falls = runSteps(h, now, busyId, house);
+  const falls = runSteps(h, now, busyId, house, cfg.spill);
   const changed = apply(h, visitTick(h.room, h.state, h.visit, now, h.rng, cfg, busyId, `bird${h.birdVisits + 1}`, `wind${h.windVisits + 1}`), cfg, house);
   return { falls, changed };
 }
