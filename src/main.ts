@@ -10,11 +10,12 @@ import { birdPose } from './state/bird';
 import { catPose } from './state/cat';
 import { callNow, catRelaxes, makeHouse, sendHome, tickHome, type Home, type HouseCtx } from './state/house';
 import { floorPose, fold, hangGarment, insertBook, isClean, isGuest, isSpread, kindOf, liftOut, locate, makeBed, messCount, placeOnFloor, putInSpot, putOnStack, throwAway } from './state/room';
+import { spillAt, wipe } from './state/spill';
 import { isVisiting, type Visit, type VisitConfig } from './state/visit';
 import type { Kind, Pose, RoomState, TrashKind } from './types';
 import { clampCamera, edgePush, initialCamera, panBy, viewOf, zoomAround, type Camera } from './view/camera';
 import { roomViewBox } from './view/layout';
-import { BED_ANIM_KEY, renderScene, type Anim, type Homing, type Toss } from './view/render';
+import { BED_ANIM_KEY, renderScene, type Anim, type Homing, type Shine, type Toss } from './view/render';
 import { duvetHit, pickAt, targetAt, type Target } from './view/targets';
 
 const $ = <T extends Element>(sel: string) => document.querySelector(sel) as T;
@@ -49,6 +50,7 @@ const visitCfg: VisitConfig = {
   bird: CONFIG.bird,
   wind: CONFIG.wind,
   carry: CONFIG.cat.carry,
+  spill: CONFIG.spill,
   ...(whoParam === 'cat' || whoParam === 'bird' || whoParam === 'wind' ? { who: whoParam } : {}),
 };
 $<HTMLElement>('#seed').textContent = String(seed);
@@ -72,6 +74,9 @@ let binBump: number | null = null;
 let homing: Homing[] = [];
 /** よその部屋の物を運んでいて、持ち主の部屋のボタンの上にいる */
 let overHome = false;
+/** こぼれたばかりの水たまり（id → 広がりはじめる時刻）と、拭き終わって光っている所 */
+const spillGrow = new Map<string, number>();
+let shines: Shine[] = [];
 let drag: { id: string; X: number; Y: number; lift: number; target: Target } | null = null;
 let selected: string | null = null;
 let cleanAt: number | null = null;
@@ -188,6 +193,9 @@ function renderInfo(): void {
   let text = room.bin.bag ? '鉢は大きさに合う台へ。落ち葉は落ち葉の袋へ' : room.bed ? '物はあるべき場所へ。布団はタップで整える' : '物をつまんで、あるべき場所へ。ゴミはゴミ箱へ';
   const owner = id && isGuest(id) ? guestOwner(id) : undefined;
   const it = id ? itemOf(room, id) : undefined;
+  // 水たまりがあって、何も選んでいないときは、拭き方
+  const liquids = new Set(Object.values(home.state.spills ?? {}).map((sp) => sp.liquid));
+  if (!id && liquids.size > 0) text = `こぼれた${liquids.size > 1 ? '水としょうゆ' : liquids.has('soy') ? 'しょうゆ' : '水'}は、なぞって拭く`;
   if (owner && it) text = `${SHAPE_NAME[it.shape]}：${owner.name}の物。上の「${owner.name}」のボタンへ`;
   else if (id) {
     const k = kindOf(room, home.state, id);
@@ -283,6 +291,24 @@ function smoothBed(X: number, Y: number, tol: number): boolean {
   return true;
 }
 
+/**
+ * 水たまりを拭く（なぞった所。SVG の座標の線分から r 以内）。拭き終わった水たまりは、ピカッと光って「キュッ」
+ */
+function wipeSpill(X0: number, Y0: number, X1: number, Y1: number, r: number): void {
+  const res = wipe(home.state, X0, Y0, X1, Y1, r, CONFIG.spill.doneRatio);
+  if (res.wiped === 0) return;
+  const now = performance.now();
+  for (const d of res.done) {
+    const sp = d.spill;
+    const half = (sp.n * sp.c) / 2;
+    const [X, Y] = project(sp.x + half, sp.y + half, 0);
+    shines.push({ X, Y, start: now });
+    spillGrow.delete(d.id);
+    play('wipe');
+  }
+  setState(res.state);
+}
+
 /** ゴミをゴミ箱に捨てる。離した所（タップで捨てたときは、床のゴミの所）から、ゴミ箱に吸い込まれていく */
 function toss(id: string, from: { X: number; Y: number } | null): void {
   const trash = home.state.trash[id];
@@ -361,6 +387,8 @@ const pointer = installPointer(svg, {
     returnGuest(id, release);
     return true;
   },
+  spillAt: (X, Y, r) => spillAt(home.state, X, Y, r) !== null,
+  wipe: wipeSpill,
   panBy: (dx, dy) => {
     camAnim = null;
     const k = svgPerPx();
@@ -470,9 +498,11 @@ soundBtn.addEventListener('click', () => {
 renderSoundBtn();
 
 /** 見ている部屋で、猫が落とした物・鳥が置いたゴミに、落ちる動きと音をつける（風の落ち葉は、舞うところは描いてあるので、着いて落ち着くだけ。音なし） */
-function showFalls(falls: readonly { id: string; from: Pose; leaf?: boolean; carried?: boolean }[], now: number): void {
+function showFalls(falls: readonly { id: string; from: Pose; leaf?: boolean; carried?: boolean; spill?: string }[], now: number): void {
   for (const f of falls) {
     if (selected === f.id) selected = null;
+    // マグ・びんからこぼれたら、物が床に着くころから水たまりが広がる
+    if (f.spill) spillGrow.set(f.spill, now + CONFIG.feel.fallMs * 0.8);
     // ほかの部屋から持ってきた物
     if (f.carried) {
       const owner = guestOwner(f.id);
@@ -552,6 +582,8 @@ function goRoom(i: number): void {
   binBump = null;
   homing = [];
   overHome = false;
+  spillGrow.clear();
+  shines = [];
   cleanAt = null;
   toastEl.classList.remove('on');
   home = next;
@@ -611,11 +643,17 @@ function frame(now: number): void {
     homing = homing.filter((h) => now < h.start + h.dur);
     dirty = true;
   }
+  // 広がり終わった水たまり・光り終わった所
+  for (const [id, t] of spillGrow) if (now > t + CONFIG.spill.growMs) spillGrow.delete(id);
+  if (shines.some((sh) => now > sh.start + CONFIG.spill.shineMs)) {
+    shines = shines.filter((sh) => now <= sh.start + CONFIG.spill.shineMs);
+    dirty = true;
+  }
   const sparkling = cleanAt !== null && now - cleanAt < 1500;
   const moving = isVisiting(home.visit);
   // ゆれ終わったあとにもう一度描いて、まっすぐに戻す
   const tossing = tosses.length > 0 || (binBump !== null && now - binBump <= CONFIG.feel.binWobbleMs + 100);
-  if (dirty || anims.size > 0 || moving || sparkling || tossing || homing.length > 0) {
+  if (dirty || anims.size > 0 || moving || sparkling || tossing || homing.length > 0 || spillGrow.size > 0 || shines.length > 0) {
     const visit = home.visit;
     svg.innerHTML = renderScene(home.room, view, {
       now,
@@ -630,6 +668,8 @@ function frame(now: number): void {
       binBump,
       relax: catRelaxes(home),
       homing,
+      spillGrow,
+      shines,
     });
     renderInfo();
     dirty = false;

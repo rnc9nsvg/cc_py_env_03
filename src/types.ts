@@ -468,6 +468,33 @@ export interface RoomState {
   rail?: string[];
   /** ベッドの布団が乱れているか（乱れていると、散らかっている数に1つ入る）。ベッドがない部屋には無い */
   messyBed?: boolean;
+  /**
+   * 床の水たまり（猫が落としたマグ・調味料のびんからこぼれた）。id（「spill:こぼした物の id」）→ 水たまり。
+   * 1つで、散らかっている数に1つ入る。ないときは、水たまりはない
+   */
+  spills?: Record<string, Spill>;
+}
+
+/** こぼれた物：water は水（マグ）、soy はしょうゆ（調味料のびん） */
+export type Liquid = 'water' | 'soy';
+
+/**
+ * 床の水たまり。床を小さいマス（c 四方）に分けて、濡れているマスを持つ。なぞって拭いたマスは乾く。
+ * 残りが少なくなったら（CONFIG.spill.doneRatio）、残りもぜんぶ消える
+ */
+export interface Spill {
+  liquid: Liquid;
+  /** 小さいマスを並べはじめる角（部屋の座標。x, y の小さい側） */
+  x: number;
+  y: number;
+  /** 小さいマスの大きさ（マス） */
+  c: number;
+  /** 横（x 方向）と縦（y 方向）の、小さいマスの数（n×n に並べる） */
+  n: number;
+  /** n×n 個の小さいマスが濡れているか（'1' が濡れている）。y 方向に j 番目・x 方向に i 番目が [j * n + i] */
+  wet: string;
+  /** はじめに濡れていたマスの数 */
+  n0: number;
 }
 
 export type Loc =

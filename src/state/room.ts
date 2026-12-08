@@ -138,14 +138,14 @@ export function locate(s: RoomState, id: string): Loc {
   return { at: 'gone' };
 }
 
-/** 部屋がきれい（しまう物はぜんぶしまった、ゴミはぜんぶ捨てた、布団も整えた） */
+/** 部屋がきれい（しまう物はぜんぶしまった、ゴミはぜんぶ捨てた、布団も整えた、こぼれた水も拭いた） */
 export function isClean(s: RoomState): boolean {
   return messCount(s) === 0;
 }
 
-/** 床に出ている物とゴミの数（布団が乱れていたら、それも1つ） */
+/** 床に出ている物とゴミの数（布団が乱れていたら、それも1つ。水たまりも1つずつ） */
 export function messCount(s: RoomState): number {
-  return Object.keys(s.floor).length + (s.messyBed ? 1 : 0);
+  return Object.keys(s.floor).length + (s.messyBed ? 1 : 0) + (s.spills ? Object.keys(s.spills).length : 0);
 }
 
 /** 布団を整える（寝室） */

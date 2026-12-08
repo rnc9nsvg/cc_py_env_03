@@ -37,6 +37,10 @@ export interface PointerHost {
    * release を渡すと、そこで離した：受け取ったら true（そのときは drop を呼ばない）。release は、離したときに物が描かれていた所（SVG の座標）
    */
   outside(id: string, points: readonly { x: number; y: number }[], release: { X: number; Y: number } | null): boolean;
+  /** SVG の座標 X, Y から r（SVG の単位）以内に、水たまり（こぼれた水・しょうゆ）があるか。あれば、なぞると拭ける */
+  spillAt(X: number, Y: number, r: number): boolean;
+  /** SVG の座標の線分 (X0, Y0)-(X1, Y1) から r（SVG の単位）以内の水たまりを拭く（なぞった所） */
+  wipe(X0: number, Y0: number, X1: number, Y1: number, r: number): void;
   /** 部屋を、画面の px で (dx, dy) だけ動かす（指と同じ向きに動いて見える） */
   panBy(dx: number, dy: number): void;
   /** 画面の点 (clientX, clientY) を中心に factor 倍に拡大する */
@@ -64,6 +68,8 @@ interface Press {
   lx: number;
   ly: number;
   moving: boolean;
+  /** 水たまりの上で押した（物にじかに触れていない）。なぞると、物を運んだり部屋を動かしたりしないで、水たまりを拭く */
+  wipe?: boolean;
 }
 
 /** 画面の座標 → SVG の座標。scale は「画面の1px が SVG の何単位か」 */
@@ -77,6 +83,7 @@ function toSvg(svg: SVGSVGElement, clientX: number, clientY: number): { X: numbe
 /**
  * ドラッグ＆ドロップと、タップ2回（物をタップで選ぶ → 置きたい場所をタップ）の両方を受け取る。
  * 広げてある服をタップしたときは、選ばずにたたむ。
+ * 水たまり（こぼれた水・しょうゆ）の上でなぞると、拭く（物にじかに触れていれば、物のほうを運ぶ）。
  * 部屋の拡大・移動も：2本指でピンチ、何もない所をなぞる、マウスのホイール
  */
 export function installPointer(svg: SVGSVGElement, host: PointerHost): PointerControl {
@@ -97,7 +104,9 @@ export function installPointer(svg: SVGSVGElement, host: PointerHost): PointerCo
     return { X: p.X, Y: p.Y, lift, Yt, target: host.targetAt(id, p.X, Yt, F.snapPx * p.scale) };
   };
 
-  const dragging = () => (press && press.moving && press.id ? press : null);
+  const dragging = () => (press && press.moving && press.id && !press.wipe ? press : null);
+  /** 水たまりを拭いている途中 */
+  const wiping = () => !!(press && press.moving && press.wipe);
 
   /** 部屋の外（部屋ボタン）で受け取るかを見る画面の位置：指（カーソル）の位置と、指で運んでいるときは浮かせた物の位置 */
   const outPoints = (cx: number, cy: number, touch: boolean) => (touch ? [{ x: cx, y: cy }, { x: cx, y: cy - liftPx(true) }] : [{ x: cx, y: cy }]);
@@ -137,8 +146,8 @@ export function installPointer(svg: SVGSVGElement, host: PointerHost): PointerCo
     e.preventDefault();
     if (pinch) return;
     if (press && e.pointerType === 'touch' && pts.size === 2) {
-      // 2本目の指：物を運んでいる途中でなければ、2本指の拡大・縮小にする（運んでいる途中なら、2本目の指は使わない）
-      if (dragging()) return;
+      // 2本目の指：物を運んでいる・拭いている途中でなければ、2本指の拡大・縮小にする（途中なら、2本目の指は使わない）
+      if (dragging() || wiping()) return;
       const first = press.pointerId;
       press = null;
       startPinch(first, e.pointerId);
@@ -148,7 +157,9 @@ export function installPointer(svg: SVGSVGElement, host: PointerHost): PointerCo
     // 絵の重なりではなく、物の位置から計算してつかむ（棚の本のように、見えている部分が細い物もつかめるように）
     const p = toSvg(svg, e.clientX, e.clientY);
     const id = host.pickAt(p.X, p.Y, F.pickPx * p.scale, F.floorFirstPx * p.scale);
-    press = { id, pointerId: e.pointerId, touch: e.pointerType === 'touch', sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moving: false };
+    // 水たまりの上で、物にじかに触れていなければ、なぞると拭く（物の近くでも。タップなら、今までどおり）
+    const wipe = host.spillAt(p.X, p.Y, CONFIG.spill.wipePx * 0.5 * p.scale) && host.pickAt(p.X, p.Y, 0, 0) === null;
+    press = { id, pointerId: e.pointerId, touch: e.pointerType === 'touch', sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moving: false, ...(wipe ? { wipe } : {}) };
   });
 
   svg.addEventListener('pointermove', (e) => {
@@ -164,11 +175,20 @@ export function installPointer(svg: SVGSVGElement, host: PointerHost): PointerCo
     if (!press.moving) {
       if (Math.hypot(e.clientX - press.sx, e.clientY - press.sy) < F.dragStartPx) return;
       press.moving = true;
-      // 物を運びはじめたら、タップで選んでいた物はやめる（何もない所をなぞって部屋を動かすときは、選んだまま）
-      if (press.id) host.select(null);
+      // 物を運びはじめたら、タップで選んでいた物はやめる（何もない所をなぞって部屋を動かすとき・水たまりを拭くときは、選んだまま）
+      if (press.id && !press.wipe) host.select(null);
     }
     const dx = e.clientX - press.lx;
     const dy = e.clientY - press.ly;
+    // 水たまりを拭く：前の指の位置から今の位置までをなぞった所（はじめは、押した所から）
+    if (press.wipe) {
+      const a = toSvg(svg, press.lx, press.ly);
+      const b = toSvg(svg, e.clientX, e.clientY);
+      press.lx = e.clientX;
+      press.ly = e.clientY;
+      host.wipe(a.X, a.Y, b.X, b.Y, CONFIG.spill.wipePx * b.scale);
+      return;
+    }
     press.lx = e.clientX;
     press.ly = e.clientY;
     if (press.id) {
@@ -195,7 +215,7 @@ export function installPointer(svg: SVGSVGElement, host: PointerHost): PointerCo
     const p = press;
     press = null;
     if (p.moving) {
-      if (!p.id) return;
+      if (!p.id || p.wipe) return;
       host.dragEnd();
       if (e.type === 'pointerup') {
         const w = where(e.clientX, e.clientY, p.touch, p.id);

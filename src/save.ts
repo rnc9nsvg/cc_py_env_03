@@ -1,9 +1,9 @@
 import { innerRange, parseGuest, shapeOf, spotOf, stackOf, stacksOf } from './data/room';
 import { createSavableRng } from './lib/rng';
 import { canSpread, isGuest, isItem, usedWidth } from './state/room';
-import { carrySeed, fixAway, makeHome, roomSeed, type Home } from './state/house';
+import { carrySeed, fixAway, makeHome, roomSeed, spillSeed, type Home } from './state/house';
 import { isVisiting, type Visit } from './state/visit';
-import type { RoomDef, RoomState, TrashKind } from './types';
+import type { Liquid, RoomDef, RoomState, TrashKind } from './types';
 
 /**
  * 進み具合の保存（ブラウザの localStorage）。
@@ -13,6 +13,7 @@ import type { RoomDef, RoomState, TrashKind } from './types';
  * - 中身がおかしい部屋も、その部屋だけ作り直す（こわれた保存でもゲームが止まらないように）
  * - よその部屋の物（猫がほかの部屋から持ってきた物）は、置いてある部屋の床に「持ち主の部屋/物」の id で入る。持ち主の部屋では、どこにもない。
  *   作り直した部屋があってずれたら、読み込むときにそろえる（src/state/house.ts の fixAway）。これを足したときに保存の形の版は上げていない（前の保存もそのまま読める）
+ * - 床の水たまり（こぼれた水・しょうゆ）は、部屋の状態の spills に入る。これを足したときも保存の形の版は上げていない（前の保存は、水たまりなしで読める）
  */
 
 export const SAVE_KEY = 'katazuke.save';
@@ -30,6 +31,8 @@ interface SavedHome {
   rng: number;
   /** 猫がほかの部屋の物を持ってくるかを決める乱数の続き（これを足す前の保存にはない。ないときは、はじめから） */
   carry?: number;
+  /** こぼれるかを決める乱数の続き（これを足す前の保存にはない。ないときは、はじめから） */
+  spill?: number;
   birdVisits: number;
   windVisits: number;
   /** 来ている途中の計画のうち、済んだ手順 */
@@ -84,6 +87,7 @@ export function toSave(homes: readonly Home[], current: Home, seed: number, cloc
           visit: h.visit,
           rng: h.rng.state(),
           carry: h.carryRng.state(),
+          spill: h.spillRng.state(),
           birdVisits: h.birdVisits,
           windVisits: h.windVisits,
           done: [...h.done],
@@ -134,8 +138,8 @@ const rngState = (x: unknown): x is number => typeof x === 'number' && Number.is
 
 function restoreHome(room: RoomDef, saved: unknown, shift: number, seed: number, away: ReadonlySet<string>): Home | null {
   if (!isObj(saved) || saved.fp !== roomPrint(room)) return null;
-  const { state, visit, rng, carry, birdVisits, windVisits, done } = saved;
-  if (!rngState(rng) || !(carry === undefined || rngState(carry))) return null;
+  const { state, visit, rng, carry, spill, birdVisits, windVisits, done } = saved;
+  if (!rngState(rng) || !(carry === undefined || rngState(carry)) || !(spill === undefined || rngState(spill))) return null;
   if (!count(birdVisits) || !count(windVisits)) return null;
   if (!Array.isArray(done) || !done.every((d) => typeof d === 'string')) return null;
   if (!checkVisit(visit) || checkState(room, state, away).length > 0) return null;
@@ -146,6 +150,7 @@ function restoreHome(room: RoomDef, saved: unknown, shift: number, seed: number,
     visit: v,
     rng: createSavableRng(rng),
     carryRng: createSavableRng(carry ?? carrySeed(seed)),
+    spillRng: createSavableRng(spill ?? spillSeed(seed)),
     birdVisits,
     windVisits,
     done: new Set(shiftDone(done, visit, v)),
@@ -323,12 +328,42 @@ export function checkState(room: RoomDef, s: unknown, away: ReadonlySet<string> 
         if (on !== true || !canSpread(room, id) || !isObj(s.floor) || !(id in s.floor)) errors.push(`広げた服 ${id} がおかしい`);
   }
 
+  // 水たまり（「spill:こぼした物の id」→ 水たまり。小さいマスが部屋の床の中に収まっていて、濡れているマスがあること）
+  if (s.spills !== undefined) {
+    if (!isObj(s.spills)) errors.push('水たまりの形がおかしい');
+    else
+      for (const [id, sp] of Object.entries(s.spills)) if (!spillOk(room, sp) || !id.startsWith('spill:')) errors.push(`水たまり ${id} がおかしい`);
+  }
+
   // 物はどれも、ちょうど1か所に（猫がよその部屋に持っていった物は、その部屋の床に）
   for (const it of room.items) {
     const n = (seen.get(it.id) ?? 0) + (away.has(it.id) ? 1 : 0);
     if (n !== 1) errors.push(`${it.id} が ${n} か所にある`);
   }
   return errors;
+}
+
+const LIQUIDS: readonly Liquid[] = ['water', 'soy'];
+
+/** 水たまりの形が、保存から戻せるか */
+function spillOk(room: RoomDef, sp: unknown): boolean {
+  if (!isObj(sp) || !LIQUIDS.includes(sp.liquid as Liquid) || !num(sp.x) || !num(sp.y) || !num(sp.c) || sp.c <= 0) return false;
+  const { n, wet, n0 } = sp;
+  if (!count(n) || n < 1 || n > 100 || !str(wet) || wet.length !== n * n || !/^[01]+$/.test(wet) || !count(n0)) return false;
+  const left = wet.split('').filter((ch) => ch === '1').length;
+  if (left === 0 || left > n0) return false;
+  return wetInside(room, sp.x, sp.y, sp.c, n, wet);
+}
+
+/** 濡れているマスが、どれも部屋の床の中にあるか */
+function wetInside(room: RoomDef, x: number, y: number, c: number, n: number, wet: string): boolean {
+  for (let k = 0; k < wet.length; k++) {
+    if (wet[k] !== '1') continue;
+    const px = x + ((k % n) + 0.5) * c;
+    const py = y + (Math.floor(k / n) + 0.5) * c;
+    if (px < 0 || px > room.size.w || py < 0 || py > room.size.d) return false;
+  }
+  return true;
 }
 
 // ---- ブラウザに保存する ----

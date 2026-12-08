@@ -3,6 +3,7 @@ import { BASKET_FLOOR, BURNER_H, CAT_H, DUVET_H, HOOK_OUT, itemOf, railRange, sh
 import { project } from '../iso/project';
 import type { P3 } from '../state/cat';
 import { BOOK_INSET, boxAt, CAT_BODY, extentOf, floorPose, hangGarment, innerRange, insertBook, isSpread, railSlots, rowSlots, stackIds, storedPose, trashExtent, type Box } from '../state/room';
+import { cellCenter } from '../state/spill';
 import { leafInAir, windStrength, type WindPlan } from '../state/wind';
 import type {
   BedDef,
@@ -72,6 +73,17 @@ export interface SceneUi {
   relax: boolean;
   /** 持ち主の部屋に戻っていく途中の、よその部屋の物（部屋ボタンへ吸い込まれていく） */
   homing?: readonly Homing[];
+  /** こぼれたばかりの水たまり（id → 広がりはじめる時刻。物が床に着いてから広がる） */
+  spillGrow?: ReadonlyMap<string, number>;
+  /** 拭き終わった水たまりが光る（X, Y は水たまりの真ん中。SVG の座標） */
+  shines?: readonly Shine[];
+}
+
+/** 拭き終わった水たまりの所で、ピカッと光る */
+export interface Shine {
+  X: number;
+  Y: number;
+  start: number;
 }
 
 /** 持ち主の部屋に戻っていく、よその部屋の物。from は離したときに物が描かれていた所、to は持ち主の部屋のボタン（どちらも SVG の座標） */
@@ -1172,6 +1184,82 @@ function scene(room: RoomDef, s: RoomState, ui: SceneUi): Drawable[] {
   return ds;
 }
 
+/** 水たまりの色。fill は液体、edge はふち、alpha は全体の濃さ、shine は光の濃さ */
+const LIQUID = {
+  water: { fill: '#b4ddf4', edge: '#80bfe4', alpha: 0.8, shine: 0.85 },
+  soy: { fill: '#5b3519', edge: '#3b210d', alpha: 0.88, shine: 0.45 },
+} as const;
+
+/**
+ * 床の水たまり（こぼれた水・しょうゆ）。濡れている小さいマスを、マスより少し大きい楕円にして重ねる（ふちが丸く、液体らしく見える）。
+ * 家具や物より先に描く（物が水たまりの上に乗って見える）。こぼれたばかりの水たまりは、真ん中から広がる
+ */
+function spillsSvg(s: RoomState, ui: SceneUi): string {
+  if (!s.spills) return '';
+  const S = CONFIG.view.unitPx;
+  const r1 = (n: number) => Math.round(n * 10) / 10;
+  let out = '';
+  for (const [id, sp] of Object.entries(s.spills)) {
+    const born = ui.spillGrow?.get(id);
+    const u = born === undefined ? 1 : Math.min(1, (ui.now - born) / CONFIG.spill.growMs);
+    if (u <= 0) continue;
+    const col = LIQUID[sp.liquid];
+    const rx = r1(sp.c * S * 1.2247 * 0.8);
+    const ry = r1(sp.c * S * 0.7071 * 0.8);
+    let d = '';
+    for (let k = 0; k < sp.wet.length; k++) {
+      if (sp.wet.charCodeAt(k) !== 49) continue;
+      const p = cellCenter(sp, k);
+      const [X, Y] = project(p.x, p.y, 0);
+      d += `M${r1(X - rx)} ${r1(Y)}a${rx} ${ry} 0 1 0 ${r1(rx * 2)} 0a${rx} ${ry} 0 1 0 ${r1(-rx * 2)} 0`;
+    }
+    // 光：水たまりの真ん中の少し奥に、細長い光を2つ（そこがまだ濡れているときだけ）
+    const half = (sp.n * sp.c) / 2;
+    const [cx, cy] = [sp.x + half, sp.y + half];
+    const wetAt = (x: number, y: number) => {
+      const i = Math.floor((x - sp.x) / sp.c);
+      const j = Math.floor((y - sp.y) / sp.c);
+      return i >= 0 && j >= 0 && i < sp.n && j < sp.n && sp.wet.charCodeAt(j * sp.n + i) === 49;
+    };
+    let shine = '';
+    for (const [dx, dy, w] of [
+      [-0.22, -0.05, 0.2],
+      [0.02, -0.2, 0.09],
+    ] as const) {
+      if (!wetAt(cx + dx - w * 0.6, cy + dy) || !wetAt(cx + dx + w * 0.6, cy + dy)) continue;
+      const [X, Y] = project(cx + dx, cy + dy, 0);
+      shine += `<ellipse cx="${r1(X)}" cy="${r1(Y)}" rx="${r1(w * S)}" ry="${r1(w * S * 0.28)}" fill="#fff" opacity="${col.shine}"/>`;
+    }
+    const e = 1 - (1 - u) * (1 - u);
+    const [GX, GY] = project(cx, cy, 0);
+    const grow = u < 1 ? ` transform="translate(${r1(GX)} ${r1(GY)}) scale(${(0.25 + 0.75 * e).toFixed(3)}) translate(${r1(-GX)} ${r1(-GY)})"` : '';
+    out += `<g class="spill" opacity="${(col.alpha * Math.min(1, u * 2)).toFixed(2)}"${grow}><path d="${d}" fill="${col.edge}" stroke="${col.edge}" stroke-width="2.6"/><path d="${d}" fill="${col.fill}"/>${shine}</g>`;
+  }
+  return out;
+}
+
+/** 拭き終わった水たまりの所で、ピカッと光る（星が3つ、少しずつずれて） */
+function shinesSvg(ui: SceneUi): string {
+  let out = '';
+  for (const sh of ui.shines ?? []) {
+    const u = (ui.now - sh.start) / CONFIG.spill.shineMs;
+    if (u < 0 || u > 1) continue;
+    for (const [dx, dy, size, lag] of [
+      [0, -4, 11, 0],
+      [-16, 4, 7, 0.15],
+      [15, 6, 8, 0.25],
+    ] as const) {
+      const v = (u - lag) / (1 - lag);
+      if (v <= 0 || v >= 1) continue;
+      const r = size * Math.sin(Math.PI * v);
+      const X = sh.X + dx;
+      const Y = sh.Y + dy;
+      out += `<path class="spark" d="M${X} ${Y - r} L${X + r * 0.3} ${Y - r * 0.3} L${X + r} ${Y} L${X + r * 0.3} ${Y + r * 0.3} L${X} ${Y + r} L${X - r * 0.3} ${Y + r * 0.3} L${X - r} ${Y} L${X - r * 0.3} ${Y - r * 0.3} Z"/>`;
+    }
+  }
+  return out;
+}
+
 /** 床の影（家具や物より先に描く） */
 function shadows(room: RoomDef, ui: SceneUi): string {
   let out = floorShadow(room.bin.x, room.bin.y, room.bin.r * 1.1);
@@ -1330,12 +1418,13 @@ function homingSvg(room: RoomDef, ui: SceneUi): string {
 
 export function renderScene(room: RoomDef, s: RoomState, ui: SceneUi): string {
   return (
-    `<g class="static">${room.outdoor ? gardenStatic(room) + treeSvg(room, ui) : staticRoom(room)}${shadows(room, ui)}</g>` +
+    `<g class="static">${room.outdoor ? gardenStatic(room) + treeSvg(room, ui) : staticRoom(room)}${spillsSvg(s, ui)}${shadows(room, ui)}</g>` +
     sortDrawables(scene(room, s, ui))
       .map((d) => d.svg)
       .join('') +
     windSvg(room, ui) +
     sparkles(room, ui) +
+    shinesSvg(ui) +
     labels(room, ui) +
     tossSvg(room, ui) +
     homingSvg(room, ui) +
