@@ -627,7 +627,7 @@ export function pickTrashKind(rng: () => number, mix: PileConfig['trashMix']): T
 /** ゴミを1つ作る。大きさ（r）は種類ごとに少しずつちがう */
 export function makeTrash(id: string, kind: TrashKind, rng: () => number): TrashDef {
   const r: Record<TrashKind, () => number> = {
-    paper: () => 0.16 + rng() * 0.06,
+    paper: () => 0.21 + rng() * 0.08,
     snack: () => 0.24 + rng() * 0.04,
     twig: () => 0.36 + rng() * 0.08,
     leaf: () => 0.3,
