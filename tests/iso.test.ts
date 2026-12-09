@@ -183,20 +183,23 @@ describe('つかむ物（触った位置から計算する）', () => {
     expect(pickAt(ROOM, s, ...(project((bb.x0 + bb.x1) / 2, (bb.y0 + bb.y1) / 2, bb.z1) as [number, number]), 0)).toBe('block1');
   });
 
-  it('どの部屋も、開いたときにどこをさわっても、つかむ床の物は上に何も乗っていない物', () => {
+  // 6部屋×5シードで、画面を 5px おきに全部さわるので重い（CI では 5秒をこえることがある）。時間の上限だけのばす
+  it('どの部屋も、開いたときにどこをさわっても、つかむ床の物は上に何も乗っていない物', { timeout: 20_000 }, () => {
     for (const room of ROOMS) {
       const corners = [project(0, 0, 0), project(room.size.w, 0, 0), project(0, room.size.d, 0), project(room.size.w, room.size.d, 0), project(0, 0, 3)];
       const xs = corners.map((c) => c[0]);
       const ys = corners.map((c) => c[1]);
       for (const seed of [1, 2, 3, 4, 5]) {
         const s = initialState(room, seed);
+        // 上に何も乗っていない床の物（さわるたびに調べると重いので、先に1回だけ）
+        const free = new Set(Object.keys(s.floor).filter((id) => floorTops(room, s, id).join() === id));
         let picked = 0;
         for (let X = Math.min(...xs); X <= Math.max(...xs); X += 5)
           for (let Y = Math.min(...ys); Y <= Math.max(...ys); Y += 5) {
             const id = pickAt(room, s, X, Y, 8, 4);
             if (!id || !(id in s.floor)) continue;
             picked++;
-            expect(floorTops(room, s, id), `${room.id} ${seed} ${X} ${Y}`).toEqual([id]);
+            expect(free.has(id), `${room.id} ${seed} ${X} ${Y} ${id}`).toBe(true);
           }
         expect(picked, `${room.id} ${seed}`).toBeGreaterThan(0);
       }
