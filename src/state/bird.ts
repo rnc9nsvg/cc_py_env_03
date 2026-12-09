@@ -11,6 +11,8 @@ export interface BirdConfig {
   speed: number;
   height: number;
   dwellMs: number;
+  /** タップされて帰るときの速さ（マス/秒） */
+  fleeSpeed: number;
 }
 
 export interface BirdStep {
@@ -32,6 +34,8 @@ export interface BirdPlan {
   legs: BirdLeg[];
   steps: BirdStep[];
   end: number;
+  /** タップされた時刻（来ているあいだに、鳥をタップした）。あとの手順は消してあって、そこから窓（庭は空）へまっすぐ帰る */
+  shooAt?: number;
 }
 
 /** 鳥が出入りする場所（窓の真ん中。庭は塀の上の空） */
@@ -79,6 +83,30 @@ const smooth = (u: number) => {
   return k * k * (3 - 2 * k);
 };
 
+/** 飛んでいる区間の、いまの位置（ゆれは入れない） */
+function legAt(leg: BirdLeg, now: number): P3 {
+  const u = leg.end > leg.start ? smooth((now - leg.start) / (leg.end - leg.start)) : 1;
+  return {
+    x: leg.from.x + (leg.to.x - leg.from.x) * u,
+    y: leg.from.y + (leg.to.y - leg.from.y) * u,
+    z: leg.from.z + (leg.to.z - leg.from.z) * u,
+  };
+}
+
+/**
+ * 鳥をタップした：まだの手順（ゴミを置く）を消して、いまいる所から窓（庭は空）へまっすぐ帰る計画にする。
+ * 乱数は使わない。もうタップしてある・出ていく途中・まだ来ていないときは null
+ */
+export function shooBird(plan: BirdPlan, now: number, cfg: BirdConfig): BirdPlan | null {
+  const last = plan.legs[plan.legs.length - 1];
+  if (plan.shooAt !== undefined || !last || now < plan.start || now >= last.start) return null;
+  let at: P3 = plan.legs[0]?.from ?? last.to;
+  for (const leg of plan.legs) if (now >= leg.start) at = legAt(leg, Math.min(now, leg.end));
+  const done = plan.legs.filter((leg) => leg.end <= now);
+  const end = now + (dist(at, last.to) / cfg.fleeSpeed) * 1000;
+  return { ...plan, legs: [...done, { from: at, to: last.to, start: now, end }], steps: plan.steps.filter((st) => st.at <= now), end, shooAt: now };
+}
+
 /**
  * いま鳥がどこにいるか。
  * right は画面の右向きに飛んでいるか、alpha は出入りのときのうすさ、peep はゴミを落とした直後
@@ -88,12 +116,7 @@ export function birdPose(plan: BirdPlan, now: number): P3 & { right: boolean; al
   let right = true;
   for (const leg of plan.legs) {
     if (now < leg.start) break;
-    const u = leg.end > leg.start ? smooth((now - leg.start) / (leg.end - leg.start)) : 1;
-    p = {
-      x: leg.from.x + (leg.to.x - leg.from.x) * u,
-      y: leg.from.y + (leg.to.y - leg.from.y) * u,
-      z: leg.from.z + (leg.to.z - leg.from.z) * u,
-    };
+    p = legAt(leg, now);
     // 画面の横の位置は x - y で決まる
     right = leg.to.x - leg.to.y >= leg.from.x - leg.from.y;
   }

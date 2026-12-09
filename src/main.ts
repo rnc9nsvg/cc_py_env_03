@@ -8,7 +8,7 @@ import { clearSave, fromSave, readSave, SAVE_INTERVAL_MS, toSave, writeSave } fr
 import { isSoundOn, play, setSoundOn, unlock } from './sound';
 import { birdPose } from './state/bird';
 import { catPose } from './state/cat';
-import { callNow, catRelaxes, makeHouse, sendHome, tickHome, type Home, type HouseCtx } from './state/house';
+import { callNow, catRelaxes, makeHouse, sendHome, shoo, tickHome, type Home, type HouseCtx } from './state/house';
 import { floorPose, fold, hangGarment, insertBook, isClean, isGuest, isSpread, kindOf, liftOut, locate, makeBed, messCount, placeOnFloor, putInSpot, putOnStack, throwAway } from './state/room';
 import { spillAt, wipe } from './state/spill';
 import { isVisiting, type Visit, type VisitConfig } from './state/visit';
@@ -16,7 +16,7 @@ import type { Kind, Pose, RoomState, TrashKind } from './types';
 import { clampCamera, edgePush, initialCamera, panBy, viewOf, zoomAround, type Camera } from './view/camera';
 import { roomViewBox } from './view/layout';
 import { BED_ANIM_KEY, renderScene, type Anim, type Homing, type Shine, type Toss } from './view/render';
-import { duvetHit, pickAt, targetAt, type Target } from './view/targets';
+import { birdHit, catHit, duvetHit, pickAt, targetAt, type Target } from './view/targets';
 
 const $ = <T extends Element>(sel: string) => document.querySelector(sel) as T;
 const svg = $<SVGSVGElement>('#room');
@@ -309,6 +309,22 @@ function wipeSpill(X0: number, Y0: number, X1: number, Y1: number, r: number): v
   setState(res.state);
 }
 
+/**
+ * 来ている猫・鳥にさわったか（SVG の座標 X, Y。tol は SVG の単位）。さわったら、猫はなでられて（「ゴロゴロ」）、
+ * 鳥はおどろいて、残りを散らかさないで帰る（もう帰っている途中なら、そのまま）。選んでいる物はそのまま。
+ * さわったかは、いま描いてある猫・鳥（最後に描いた時刻の位置）で決める
+ */
+function shooVisitor(X: number, Y: number, tol: number): boolean {
+  const v = home.visit;
+  const hit =
+    v.mode === 'cat' ? catHit(catPose(home.room, v.plan, lastNow, CONFIG.cat), X, Y, tol) : v.mode === 'bird' ? birdHit(birdPose(v.plan, lastNow), X, Y, tol) : false;
+  if (!hit) return false;
+  const who = shoo(home, performance.now(), visitCfg);
+  if (who === 'cat') play('purr');
+  if (who) dirty = true;
+  return true;
+}
+
 /** ゴミをゴミ箱に捨てる。離した所（タップで捨てたときは、床のゴミの所）から、ゴミ箱に吸い込まれていく */
 function toss(id: string, from: { X: number; Y: number } | null): void {
   const trash = home.state.trash[id];
@@ -387,6 +403,7 @@ const pointer = installPointer(svg, {
     returnGuest(id, release);
     return true;
   },
+  shoo: shooVisitor,
   spillAt: (X, Y, r) => spillAt(home.state, X, Y, r) !== null,
   wipe: wipeSpill,
   panBy: (dx, dy) => {

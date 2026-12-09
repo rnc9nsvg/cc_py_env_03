@@ -37,6 +37,11 @@ export interface PointerHost {
    * release を渡すと、そこで離した：受け取ったら true（そのときは drop を呼ばない）。release は、離したときに物が描かれていた所（SVG の座標）
    */
   outside(id: string, points: readonly { x: number; y: number }[], release: { X: number; Y: number } | null): boolean;
+  /**
+   * SVG の座標 X, Y が、来ている猫・鳥の絵の上（tol は SVG の単位。絵からこれだけ外れていても上とみなす）なら true。
+   * そのとき、猫をなでる・鳥をおどろかせて、帰らせる（もう帰っている途中なら、そのまま）。物をつかむより先
+   */
+  shoo(X: number, Y: number, tol: number): boolean;
   /** SVG の座標 X, Y から r（SVG の単位）以内に、水たまり（こぼれた水・しょうゆ）があるか。あれば、なぞると拭ける */
   spillAt(X: number, Y: number, r: number): boolean;
   /** SVG の座標の線分 (X0, Y0)-(X1, Y1) から r（SVG の単位）以内の水たまりを拭く（なぞった所） */
@@ -70,6 +75,8 @@ interface Press {
   moving: boolean;
   /** 水たまりの上で押した（物にじかに触れていない）。なぞると、物を運んだり部屋を動かしたりしないで、水たまりを拭く */
   wipe?: boolean;
+  /** 来ている猫・鳥にさわった（タップにはしない。なぞると部屋が動く） */
+  shooed?: boolean;
 }
 
 /** 画面の座標 → SVG の座標。scale は「画面の1px が SVG の何単位か」 */
@@ -84,6 +91,7 @@ function toSvg(svg: SVGSVGElement, clientX: number, clientY: number): { X: numbe
  * ドラッグ＆ドロップと、タップ2回（物をタップで選ぶ → 置きたい場所をタップ）の両方を受け取る。
  * 広げてある服をタップしたときは、選ばずにたたむ。
  * 水たまり（こぼれた水・しょうゆ）の上でなぞると、拭く（物にじかに触れていれば、物のほうを運ぶ）。
+ * 来ている猫・鳥にさわると、帰らせる（物より先。選んでいる物はそのまま）。
  * 部屋の拡大・移動も：2本指でピンチ、何もない所をなぞる、マウスのホイール
  */
 export function installPointer(svg: SVGSVGElement, host: PointerHost): PointerControl {
@@ -154,8 +162,13 @@ export function installPointer(svg: SVGSVGElement, host: PointerHost): PointerCo
       return;
     }
     if (press) return;
-    // 絵の重なりではなく、物の位置から計算してつかむ（棚の本のように、見えている部分が細い物もつかめるように）
     const p = toSvg(svg, e.clientX, e.clientY);
+    // 来ている猫・鳥にさわったら、帰らせる（押したときに。動いているので、離すまで待たない）。物はつかまない
+    if (host.shoo(p.X, p.Y, F.shooPx * p.scale)) {
+      press = { id: null, pointerId: e.pointerId, touch: e.pointerType === 'touch', sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moving: false, shooed: true };
+      return;
+    }
+    // 絵の重なりではなく、物の位置から計算してつかむ（棚の本のように、見えている部分が細い物もつかめるように）
     const id = host.pickAt(p.X, p.Y, F.pickPx * p.scale, F.floorFirstPx * p.scale);
     // 水たまりの上で、物にじかに触れていなければ、なぞると拭く（物の近くでも。タップなら、今までどおり）
     const wipe = host.spillAt(p.X, p.Y, CONFIG.spill.wipePx * 0.5 * p.scale) && host.pickAt(p.X, p.Y, 0, 0) === null;
@@ -225,7 +238,7 @@ export function installPointer(svg: SVGSVGElement, host: PointerHost): PointerCo
       }
       return;
     }
-    if (e.type === 'pointerup') tap(p.id, e);
+    if (e.type === 'pointerup' && !p.shooed) tap(p.id, e);
   };
   svg.addEventListener('pointerup', finish);
   svg.addEventListener('pointercancel', finish);

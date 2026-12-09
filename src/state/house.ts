@@ -1,8 +1,8 @@
 import { guestId, itemOf, parseGuest } from '../data/room';
 import { createSavableRng, type SavableRng } from '../lib/rng';
 import type { Pose, RoomDef, RoomState, ShapeId } from '../types';
-import { birdPose } from './bird';
-import { dropSpot, type CarryConfig } from './cat';
+import { birdPose, shooBird } from './bird';
+import { dropSpot, petCat, type CarryConfig } from './cat';
 import { addTrash, floorRadius, guestsOf, initialState, isClean, liftOut, locate, placeOnFloor, putAway, rumpleBed, stackIds, storedPose } from './room';
 import { maybeSpill, type SpillConfig } from './spill';
 import { isVisiting, visitNow, visitTick, type Visit, type VisitConfig } from './visit';
@@ -257,6 +257,28 @@ export function tickHome(h: Home, now: number, cfg: VisitConfig, busyId: string 
  */
 export function catRelaxes(h: Home): boolean {
   return isClean(h.state) && !isVisiting(h.visit);
+}
+
+/**
+ * 来ている猫・鳥にさわった（タップした）：猫はなでられて、鳥はおどろいて、まだの手順（物を落とす・ゴミを置く・
+ * ほかの部屋の物を持ってくる・布団を乱す）をやめて帰る。風は止められない。
+ * 帰り始めたら、猫か鳥か（来ていない・風・もう帰っている途中なら null）。乱数は使わない
+ */
+export function shoo(h: Home, now: number, cfg: VisitConfig): 'cat' | 'bird' | null {
+  const v = h.visit;
+  if (v.mode === 'cat') {
+    const plan = petCat(v.plan, now, cfg.cat);
+    if (!plan) return null;
+    h.visit = { mode: 'cat', plan };
+    return 'cat';
+  }
+  if (v.mode === 'bird') {
+    const plan = shooBird(v.plan, now, cfg.bird);
+    if (!plan) return null;
+    h.visit = { mode: 'bird', plan };
+    return 'bird';
+  }
+  return null;
 }
 
 /** 「散らかす」ボタン：その部屋に、すぐ猫か鳥（庭は風も）が来る（来ている間は何もしない） */

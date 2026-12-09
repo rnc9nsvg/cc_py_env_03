@@ -11,6 +11,8 @@ export interface CatConfig {
   /** 家具1つで落とす物の数 */
   items: readonly [number, number];
   jumpMs: number;
+  /** なでられてから（乗っている家具に着いてから）、休む場所へ飛び降りるまで（ms）。そのあいだ目を細めて、ハートが浮かぶ */
+  petMs: number;
   firstDropMs: number;
   dropIntervalMs: number;
   stayMs: number;
@@ -75,6 +77,11 @@ export interface MessPlan {
    * room の部屋の id の物を、最初の家具に飛び乗ったあと at に、to に落とす（そのときもう、その部屋にしまってなければ持ってこない）
    */
   carry?: CarryStep;
+  /**
+   * なでられた時刻（来ているあいだに、猫をタップした）。あとの手順は消してあって、
+   * 乗っている家具（飛び移っている途中なら、飛び移った先）から休む場所へ帰る
+   */
+  petAt?: number;
 }
 
 /** 猫がほかの部屋から持ってきた物を落とす手順 */
@@ -337,17 +344,45 @@ function arc(a: P3, b: P3, u: number): P3 {
   };
 }
 
-/** いま猫がどこにいるか（plan が null なら休んでいる）。paw は「ちょい」と落とした直後 */
-export function catPose(room: RoomDef, plan: MessPlan | null, now: number, cfg: CatConfig): P3 & { paw: boolean } {
-  if (!plan) return { x: room.catRest.x, y: room.catRest.y, z: 0, paw: false };
-  const paw = plan.steps.some((st) => now >= st.at && now < st.at + 300);
+/**
+ * 猫をなでる（来ているあいだに、猫をタップした）：まだの手順（物を落とす・ほかの部屋の物を持ってくる・布団を乱す）を消して、
+ * 乗っている家具で cfg.petMs のあいだ目を細めてから、休む場所へ帰る計画にする。
+ * 飛び移っている途中なら、飛び移った先に着いてから。乱数は使わない（ほかの部屋・ほかの動きは変わらない）。
+ * もうなでてある・休む場所へ飛び降りている途中・まだ来ていないときは null
+ */
+export function petCat(plan: MessPlan, now: number, cfg: CatConfig): MessPlan | null {
+  if (plan.petAt !== undefined || now < plan.start || now >= plan.end - cfg.jumpMs) return null;
+  const kept = plan.stops.filter((st) => st.jumpAt <= now);
+  const cur = kept[kept.length - 1];
+  if (!cur) return null;
+  const leaveAt = Math.max(now, cur.jumpAt + cfg.jumpMs) + cfg.petMs;
+  const { carry, rumpleAt, ...rest } = plan;
+  return {
+    ...rest,
+    stops: [...kept.slice(0, -1), { ...cur, leaveAt }],
+    steps: plan.steps.filter((st) => st.at <= now),
+    end: leaveAt + cfg.jumpMs,
+    ...(rumpleAt !== undefined && rumpleAt <= now ? { rumpleAt } : {}),
+    ...(carry && carry.at <= now ? { carry } : {}),
+    petAt: now,
+  };
+}
+
+/**
+ * いま猫がどこにいるか（plan が null なら休んでいる）。paw は「ちょい」と落とした直後。
+ * pet は、なでられてからの時間（ms。なでられていない・休む場所に戻ったら null）
+ */
+export function catPose(room: RoomDef, plan: MessPlan | null, now: number, cfg: CatConfig): P3 & { paw: boolean; pet: number | null } {
+  if (!plan) return { x: room.catRest.x, y: room.catRest.y, z: 0, paw: false, pet: null };
+  const pet = plan.petAt !== undefined && now >= plan.petAt && now < plan.end ? now - plan.petAt : null;
+  const paw = pet === null && plan.steps.some((st) => now >= st.at && now < st.at + 300);
   let prev = plan.from;
   for (const st of plan.stops) {
-    if (now < st.jumpAt + cfg.jumpMs) return { ...arc(prev, st.spot, (now - st.jumpAt) / cfg.jumpMs), paw };
-    if (now < st.leaveAt) return { ...st.spot, paw };
+    if (now < st.jumpAt + cfg.jumpMs) return { ...arc(prev, st.spot, (now - st.jumpAt) / cfg.jumpMs), paw, pet };
+    if (now < st.leaveAt) return { ...st.spot, paw, pet };
     prev = st.spot;
   }
   const leaveAt = plan.end - cfg.jumpMs;
-  if (now < plan.end) return { ...arc(prev, plan.from, (now - leaveAt) / cfg.jumpMs), paw };
-  return { ...plan.from, paw: false };
+  if (now < plan.end) return { ...arc(prev, plan.from, (now - leaveAt) / cfg.jumpMs), paw, pet };
+  return { ...plan.from, paw: false, pet: null };
 }
