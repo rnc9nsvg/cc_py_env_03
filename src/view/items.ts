@@ -716,9 +716,13 @@ function pillowItem(room: RoomDef, it: ItemDef, pose: Pose): string {
   );
 }
 
+/** ぬいぐるみの絵は、この高さ（マス）のときの大きさで描いてある。data/shapes.json の h に合わせて大きさを変える */
+const PLUSH_DRAWN_H = { bear: 0.6, rabbit: 0.7 };
+
 /** ぬいぐるみ（くま・うさぎ）：画面の上の平らな絵。すわった体、おなか、腕、足の裏、頭と耳、鼻づら、目 */
-function plush(it: ItemDef, pose: Pose): string {
-  const S = CONFIG.view.unitPx;
+function plush(room: RoomDef, it: ItemDef, pose: Pose): string {
+  const rabbit = it.shape === 'rabbit';
+  const S = (CONFIG.view.unitPx * room.shapes[it.shape].h) / PLUSH_DRAWN_H[rabbit ? 'rabbit' : 'bear'];
   const [X, Yb] = xy(pose.x, pose.y, pose.z);
   const c = it.color;
   const line = shade(c, -0.42);
@@ -727,7 +731,6 @@ function plush(it: ItemDef, pose: Pose): string {
   const f = (n: number) => n.toFixed(1);
   const E = (cx: number, cy: number, rx: number, ry: number, fill: string, extra = o) =>
     `<ellipse cx="${f(X + cx * S)}" cy="${f(Yb - cy * S)}" rx="${f(rx * S)}" ry="${f(ry * S)}" fill="${fill}" ${extra}/>`;
-  const rabbit = it.shape === 'rabbit';
   let out = '';
   if (rabbit) {
     // 長い耳（内側はピンク）
@@ -913,9 +916,12 @@ function garment(room: RoomDef, it: ItemDef, pose: Pose): string {
   return out;
 }
 
+/** 時計の絵は、この高さ（マス）のときの大きさで描いてある。data/shapes.json の h に合わせて大きさを変える */
+const CLOCK_DRAWN_H = 0.44;
+
 /** 目覚まし時計：画面の上の平らな絵。丸い体、白い文字盤と針、上の2つのベル、小さい足 */
-function clock(it: ItemDef, pose: Pose): string {
-  const S = CONFIG.view.unitPx;
+function clock(room: RoomDef, it: ItemDef, pose: Pose): string {
+  const S = (CONFIG.view.unitPx * room.shapes.clock.h) / CLOCK_DRAWN_H;
   const [X, Yb] = xy(pose.x, pose.y, pose.z);
   const c = it.color;
   const line = shade(c, -0.45);
@@ -1023,13 +1029,13 @@ export function itemSvg(room: RoomDef, it: ItemDef, pose: Pose): string {
       return pillowItem(room, it, pose);
     case 'bear':
     case 'rabbit':
-      return plush(it, pose);
+      return plush(room, it, pose);
     case 'dress':
     case 'blouse':
     case 'jacket':
       return garment(room, it, pose);
     case 'clock':
-      return clock(it, pose);
+      return clock(room, it, pose);
     case 'bag':
       return bag(room, it, pose);
     case 'hat':
