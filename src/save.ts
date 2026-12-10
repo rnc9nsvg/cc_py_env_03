@@ -176,6 +176,7 @@ export function shiftVisit(v: Visit, dt: number): Visit {
           steps: p.steps.map((s) => ({ ...s, at: s.at + dt })),
           ...(p.rumpleAt === undefined ? {} : { rumpleAt: p.rumpleAt + dt }),
           ...(p.carry === undefined ? {} : { carry: { ...p.carry, at: p.carry.at + dt } }),
+          ...(p.petAt === undefined ? {} : { petAt: p.petAt + dt }),
         },
       };
     }
@@ -189,6 +190,7 @@ export function shiftVisit(v: Visit, dt: number): Visit {
           end: p.end + dt,
           legs: p.legs.map((l) => ({ ...l, start: l.start + dt, end: l.end + dt })),
           steps: p.steps.map((s) => ({ ...s, at: s.at + dt })),
+          ...(p.shooAt === undefined ? {} : { shooAt: p.shooAt + dt }),
         },
       };
     }
@@ -233,12 +235,14 @@ export function checkVisit(v: unknown): v is Visit {
     return (
       p3(p.from) &&
       (p.rumpleAt === undefined || num(p.rumpleAt)) &&
+      (p.petAt === undefined || num(p.petAt)) &&
       (p.carry === undefined || (isObj(p.carry) && str(p.carry.room) && str(p.carry.id) && num(p.carry.at) && spot2(p.carry.to))) &&
       arr(p.stops, (s) => isObj(s) && str(s.furniture) && p3(s.spot) && num(s.jumpAt) && num(s.leaveAt)) &&
       arr(p.steps, (s) => isObj(s) && str(s.id) && count(s.stop) && dest(s.from) && num(s.at) && spot2(s.to) && isObj(s.to) && typeof s.to.spread === 'boolean')
     );
   if (v.mode === 'bird')
     return (
+      (p.shooAt === undefined || num(p.shooAt)) &&
       arr(p.legs, (l) => isObj(l) && p3(l.from) && p3(l.to) && num(l.start) && num(l.end)) &&
       arr(p.steps, (s) => isObj(s) && trashDef(s.trash) && num(s.at) && spot2(s.to))
     );

@@ -58,7 +58,8 @@ export interface SceneUi {
   /** ドラッグ中の物。X, Y は指（カーソル）の位置、lift は物を浮かせて描く高さ（どれも SVG の単位） */
   drag: { id: string; X: number; Y: number; lift: number; target: Target } | null;
   selected: string | null;
-  cat: P3 & { paw: boolean };
+  /** pet は、来ている猫をなでてからの時間（ms。なでていなければ null か、なし） */
+  cat: P3 & { paw: boolean; pet?: number | null };
   bird: (P3 & { right: boolean; alpha: number; peep: boolean }) | null;
   anims: ReadonlyMap<string, Anim>;
   /** 部屋がきれいになった時刻（きらっと光らせる） */
@@ -816,9 +817,11 @@ function hooksSvg(room: RoomDef, h: HooksDef, s: RoomState, ui: SceneUi): string
 /**
  * 猫。画面の上の平らな絵で描く（左を向いた、丸い体のしま猫）。(x, y, z) は体の下の真ん中。
  * 大きさは CONFIG.cat.size（1 のときに CAT_BODY の箱に入る大きさで描いて、縮める）。
- * 休んでいるときは目を閉じて丸くなり、散らかしに来ているときは目を開けて、しっぽをふる
+ * 休んでいるときは目を閉じて丸くなり、散らかしに来ているときは目を開けて、しっぽをふる。
+ * なでられたら（pet）、目を細めて、ほっぺが赤くなる（ハートは labels で、いちばん上に描く）。
+ * 絵は src/view/targets.ts の CAT_PICTURE の四角に収める（タップで猫にさわったかを、その四角で決めるので）
  */
-function catSvg(p: P3 & { paw: boolean }, resting: boolean, now: number): string {
+function catSvg(p: P3 & { paw: boolean; pet?: number | null }, resting: boolean, now: number): string {
   const [X, Y] = xy(p.x, p.y, p.z);
   const k = CONFIG.cat.size;
   const dark = C.catDark;
@@ -851,9 +854,13 @@ function catSvg(p: P3 & { paw: boolean }, resting: boolean, now: number): string
   s += `<ellipse cx="${hx}" cy="${hy}" rx="13.5" ry="11.5" fill="${C.cat}" ${o}/>`;
   s += `<path d="M${hx - 3} ${hy - 11} l1 4 M${hx} ${hy - 11.5} l0 4.5 M${hx + 3} ${hy - 11} l-1 4" fill="none" stroke="${dark}" stroke-width="1.8" stroke-linecap="round"/>`;
   s += `<ellipse cx="${hx}" cy="${hy + 5}" rx="6.5" ry="4.2" fill="#fff6ea"/>`;
+  const petted = !resting && p.pet !== undefined && p.pet !== null;
   s += resting
     ? `<path d="M${hx - 8} ${hy - 1} q2.5 2.2 5 0 M${hx + 3} ${hy - 1} q2.5 2.2 5 0" fill="none" stroke="${C.ink}" stroke-width="1.4" stroke-linecap="round"/>`
-    : `<ellipse cx="${hx - 5}" cy="${hy - 1}" rx="1.9" ry="2.6" fill="${C.ink}"/><ellipse cx="${hx + 5}" cy="${hy - 1}" rx="1.9" ry="2.6" fill="${C.ink}"/>` +
+    : petted
+      ? `<path d="M${hx - 8} ${hy} q2.5 -2.6 5 0 M${hx + 3} ${hy} q2.5 -2.6 5 0" fill="none" stroke="${C.ink}" stroke-width="1.5" stroke-linecap="round"/>` +
+        `<ellipse cx="${hx - 8}" cy="${hy + 3.5}" rx="2.6" ry="1.5" fill="#f4a7a7" opacity=".85"/><ellipse cx="${hx + 8}" cy="${hy + 3.5}" rx="2.6" ry="1.5" fill="#f4a7a7" opacity=".85"/>`
+      : `<ellipse cx="${hx - 5}" cy="${hy - 1}" rx="1.9" ry="2.6" fill="${C.ink}"/><ellipse cx="${hx + 5}" cy="${hy - 1}" rx="1.9" ry="2.6" fill="${C.ink}"/>` +
       `<circle cx="${hx - 4.4}" cy="${hy - 2}" r=".7" fill="#fff"/><circle cx="${hx + 5.6}" cy="${hy - 2}" r=".7" fill="#fff"/>`;
   s += `<path d="M${hx - 1.6} ${hy + 3} L${hx + 1.6} ${hy + 3} L${hx} ${hy + 4.8} Z" fill="#e58a8a"/>`;
   s += `<path d="M${hx - 3} ${hy + 6} q1.5 1.5 3 0 q1.5 1.5 3 0" fill="none" stroke="${line}" stroke-width=".9" stroke-linecap="round"/>`;
@@ -861,7 +868,7 @@ function catSvg(p: P3 & { paw: boolean }, resting: boolean, now: number): string
 }
 
 /** 猫を、いまの様子で描く：散らかしに来ている／休んでいる（丸くなって寝る）／部屋がきれいなので休んでいる場所でくつろぐ */
-function catAt(room: RoomDef, c: P3 & { paw: boolean }, ui: SceneUi): string {
+function catAt(room: RoomDef, c: P3 & { paw: boolean; pet?: number | null }, ui: SceneUi): string {
   const resting = c.z < 1e-6 && Math.abs(c.x - room.catRest.x) < 1e-6 && Math.abs(c.y - room.catRest.y) < 1e-6;
   return resting && ui.relax ? relaxCatSvg(c, ui.now) : catSvg(c, resting, ui.now);
 }
@@ -933,7 +940,10 @@ function relaxCatSvg(p: P3, now: number): string {
   return `<g class="cat relax" transform="translate(${X} ${Y}) scale(${k})"><g transform="scale(-1 1)">${s}</g>${zzs}</g>`;
 }
 
-/** 鳥。小さいので、画面の上の平らな絵で描く（飛ぶ向きで左右を反転）。羽をぱたぱた動かす */
+/**
+ * 鳥。小さいので、画面の上の平らな絵で描く（飛ぶ向きで左右を反転）。羽をぱたぱた動かす。
+ * 絵は src/view/targets.ts の BIRD_PICTURE の四角に収める（タップで鳥にさわったかを、その四角で決めるので）
+ */
 function birdSvg(b: P3 & { right: boolean; alpha: number }, now: number): string {
   const [X, Y] = xy(b.x, b.y, b.z);
   const flap = Math.sin(now / 45);
@@ -1268,6 +1278,29 @@ function shadows(room: RoomDef, ui: SceneUi): string {
   return out;
 }
 
+/**
+ * なでた猫の頭の上に浮かぶハート（なでてから pet ms）。ふくらんで出て、上へ浮かびながら消える（CONFIG.cat.heartMs）。
+ * 文字ではなく線で描く
+ */
+function heartSvg(c: P3, pet: number): string {
+  const u = pet / CONFIG.cat.heartMs;
+  if (u < 0 || u >= 1) return '';
+  const k = CONFIG.cat.size;
+  const [X, Y] = xy(c.x, c.y, c.z);
+  // 頭（catSvg の hx, hy = -26, -26）の上
+  const hx = X - 26 * k;
+  const hy = Y - 50 * k - 16 * u;
+  const grow = Math.min(1, u / 0.18);
+  const scale = 0.6 + 0.5 * grow - 0.1 * Math.max(0, (u - 0.18) / 0.82);
+  const alpha = u < 0.6 ? 1 : 1 - (u - 0.6) / 0.4;
+  return (
+    `<g class="heart" opacity="${alpha.toFixed(2)}" transform="translate(${hx.toFixed(1)} ${hy.toFixed(1)}) scale(${scale.toFixed(3)})">` +
+    `<path d="M0 6 C-8 0 -9 -5 -5.5 -7.5 C-3 -9 0 -7.5 0 -5 C0 -7.5 3 -9 5.5 -7.5 C9 -5 8 0 0 6 Z" fill="#f07b93" stroke="#c4506a" stroke-width="1.2" stroke-linejoin="round"/>` +
+    `<path d="M-5 -4.5 q1 -1.6 2.6 -1.4" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="1.2" stroke-linecap="round"/>` +
+    '</g>'
+  );
+}
+
 /** 「ちょい」「ちゅん」「ひゅう」。ほかの物に隠れないように、いちばん上に描く */
 function labels(room: RoomDef, ui: SceneUi): string {
   let out = '';
@@ -1282,6 +1315,7 @@ function labels(room: RoomDef, ui: SceneUi): string {
     const [tx, ty] = xy(ui.cat.x, ui.cat.y, ui.cat.z + CAT_H + 0.6);
     out += `<text x="${tx}" y="${ty}" class="chui" text-anchor="middle">ちょい</text>`;
   }
+  if (ui.cat.pet !== undefined && ui.cat.pet !== null) out += heartSvg(ui.cat, ui.cat.pet);
   if (ui.bird?.peep) {
     const [tx, ty] = xy(ui.bird.x, ui.bird.y, ui.bird.z + 0.9);
     out += `<text x="${tx}" y="${ty}" class="chui" text-anchor="middle">ちゅん</text>`;

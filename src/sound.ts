@@ -7,7 +7,7 @@ import { CONFIG } from './config';
  * 「音」ボタンで消せる（ブラウザに覚えておく）
  */
 
-export type SoundName = 'put' | 'floor' | 'bin' | 'drop' | 'fold' | 'leaf' | 'dish' | 'wipe';
+export type SoundName = 'put' | 'floor' | 'bin' | 'drop' | 'fold' | 'leaf' | 'dish' | 'wipe' | 'purr';
 
 const KEY = 'katazuke.sound';
 
@@ -172,6 +172,36 @@ export function makeSound(c: BaseAudioContext, out: AudioNode, noise: AudioBuffe
         hiss('highpass', 5000, 0.7, p.gain * g * 0.5, 0.012, 0.001, at);
       }
       break;
+    case 'purr': {
+      // ゴロゴロ：こもった低いザッを、1秒に rate 回ふるわせる（ふくらんでから、だんだん消える）
+      if (!noise) break;
+      const src = c.createBufferSource();
+      src.buffer = noise;
+      src.loop = true;
+      const f = c.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.value = p.freq;
+      f.Q.value = 0.8;
+      // ふるわせる：音の大きさを 0〜1 のあいだで、1秒に rate 回ゆらす
+      const am = c.createGain();
+      am.gain.value = 0.5;
+      const lfo = c.createOscillator();
+      lfo.frequency.value = CONFIG.sound.purr.rate;
+      const depth = c.createGain();
+      depth.gain.value = 0.5;
+      lfo.connect(depth).connect(am.gain);
+      const env = c.createGain();
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.exponentialRampToValueAtTime(p.gain, t + dur * 0.25);
+      env.gain.setValueAtTime(p.gain, t + dur * 0.55);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      src.connect(f).connect(am).connect(env).connect(out);
+      src.start(t);
+      lfo.start(t);
+      src.stop(t + dur + 0.02);
+      lfo.stop(t + dur + 0.02);
+      break;
+    }
     case 'wipe':
       // キュッ：ふきんが床にこすれて止まる、上がっていく短い音（2つ目は少し高く、短く）と、こすれるザッ
       tone('triangle', p.freq, p.freq * 1.7, p.gain, dur * 0.6);

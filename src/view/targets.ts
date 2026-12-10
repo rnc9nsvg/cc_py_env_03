@@ -2,6 +2,7 @@ import { CONFIG } from '../config';
 import { bedRange, DUVET_H, railRange, spotsOf, stacksOf } from '../data/room';
 import { project, unproject, xOnPlaneY, yOnPlaneX, type Pt } from '../iso/project';
 import { boxOf, canPlace, floorTops, innerRange, isGuest, isTrash, kindOf, railSlots, rowSlots } from '../state/room';
+import type { P3 } from '../state/cat';
 import type { RoomDef, RoomState, Spot, Stack } from '../types';
 
 /** SVG の座標で「どの物をつかむか」「どこに置こうとしているか」を割り出す。描画とは分けてある */
@@ -61,6 +62,38 @@ export function duvetHit(room: RoomDef, X: number, Y: number, tol = 0): boolean 
   const tin = Math.max(b.duvetX0 - e - p.x, y0 - 0.1 - e - p.y, b.mattressZ - e);
   const tout = Math.min(b.length + e - p.x, y1 + 0.1 + e - p.y, z1 + e);
   return tin <= tout;
+}
+
+/** 絵が収まる四角（足もとの点から、SVG の px） */
+export interface Picture {
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+}
+
+/**
+ * 散らかしに来ている猫の絵（src/view/render.ts の catSvg）が収まる四角。CONFIG.cat.size をかける前。
+ * しっぽ（ふる幅とふちどりも）・耳・「ちょい」でのばした前足まで入れる
+ */
+export const CAT_PICTURE: Picture = { x0: -44, x1: 40, y0: -47, y1: 11 };
+/** 鳥の絵（render.ts の birdSvg。左右を反転しても入るように）が収まる四角。羽をいちばん上げたときも入れる */
+export const BIRD_PICTURE: Picture = { x0: -24, x1: 24, y0: -23, y1: 11 };
+
+/** 画面の (X, Y) が、at に描いた絵（scale 倍）から tol（SVG の px）以内か */
+function pictureHit(at: P3, pic: Picture, scale: number, X: number, Y: number, tol: number): boolean {
+  const [px, py] = project(at.x, at.y, at.z);
+  return X >= px + pic.x0 * scale - tol && X <= px + pic.x1 * scale + tol && Y >= py + pic.y0 * scale - tol && Y <= py + pic.y1 * scale + tol;
+}
+
+/** 画面の (X, Y) が、来ている猫（c はいまの位置）の絵の上か。tol は SVG の px（絵からこれだけ外れていても上とみなす） */
+export function catHit(c: P3, X: number, Y: number, tol = 0): boolean {
+  return pictureHit(c, CAT_PICTURE, CONFIG.cat.size, X, Y, tol);
+}
+
+/** 画面の (X, Y) が、来ている鳥（b はいまの位置）の絵の上か */
+export function birdHit(b: P3, X: number, Y: number, tol = 0): boolean {
+  return pictureHit(b, BIRD_PICTURE, 1, X, Y, tol);
 }
 
 /** 決まった置き場（重ねる所も）の、置いた物の真ん中を通る面の四隅（画面で見える置き場の位置と合うように） */
