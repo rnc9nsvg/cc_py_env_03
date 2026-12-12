@@ -66,14 +66,14 @@ export function panBy(full: ViewBox, aspect: number, cam: Camera, dX: number, dY
 /**
  * 画面の点 (x, y) が、表示の四角 rect のはしから edge 以内なら、その向きに -1〜1（はしに近いほど大きい）。
  * 物を運んでいるときに、部屋を自動で動かすのに使う。
- * up が false なら、上のはしでは押さない（よその部屋の物を、上の部屋ボタンへ持っていくときに、部屋が動かないように）
+ * hold が 'up' なら上のはし、'down' なら下のはしでは押さない（よその部屋の物を、部屋のタブへ持っていくときに、部屋が動かないように）
  */
 export function edgePush(
   x: number,
   y: number,
   rect: { left: number; top: number; width: number; height: number },
   edge: number,
-  up = true,
+  hold: 'up' | 'down' | null = null,
 ): { dx: number; dy: number } {
   const one = (p: number, lo: number, len: number) => {
     if (edge <= 0) return 0;
@@ -82,5 +82,16 @@ export function edgePush(
     return 0;
   };
   const dy = one(y, rect.top, rect.height);
-  return { dx: one(x, rect.left, rect.width), dy: !up && dy < 0 ? 0 : dy };
+  return { dx: one(x, rect.left, rect.width), dy: (hold === 'up' && dy < 0) || (hold === 'down' && dy > 0) ? 0 : dy };
+}
+
+/**
+ * 上と下にバーが重なる画面のための viewBox。
+ * view はバーに隠れない所（上から top px、下から bottom px をのぞいた、高さ safePx の所）に見せたい範囲。
+ * 返すのは SVG 全体の viewBox で、view がちょうどバーのあいだに来るように、上下に広げたもの
+ */
+export function withInsets(view: ViewBox, safePx: number, top: number, bottom: number): ViewBox {
+  if (!(safePx > 0)) return view;
+  const k = view.h / safePx; // 画面の 1px が SVG の何単位か
+  return { x: view.x, y: view.y - top * k, w: view.w, h: view.h + (top + bottom) * k };
 }

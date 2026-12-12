@@ -13,7 +13,8 @@ import { floorPose, fold, hangGarment, insertBook, isClean, isGuest, isSpread, k
 import { spillAt, wipe } from './state/spill';
 import { isVisiting, type Visit, type VisitConfig } from './state/visit';
 import type { Kind, Pose, RoomState, TrashKind } from './types';
-import { clampCamera, edgePush, initialCamera, panBy, viewOf, zoomAround, type Camera } from './view/camera';
+import { clampCamera, edgePush, initialCamera, panBy, viewOf, withInsets, zoomAround, type Camera } from './view/camera';
+import { iconSvg } from './view/icons';
 import { roomViewBox } from './view/layout';
 import { BED_ANIM_KEY, renderScene, type Anim, type Homing, type Shine, type Toss } from './view/render';
 import { birdHit, catHit, duvetHit, pickAt, targetAt, type Target } from './view/targets';
@@ -27,6 +28,15 @@ const soundBtn = $<HTMLButtonElement>('#sound');
 const fitBtn = $<HTMLButtonElement>('#fit');
 const roomsEl = $<HTMLElement>('#rooms');
 const resetBtn = $<HTMLButtonElement>('#reset');
+const topEl = $<HTMLElement>('#top');
+const dockEl = $<HTMLElement>('#dock');
+const menuBtn = $<HTMLButtonElement>('#menu-btn');
+const menuEl = $<HTMLElement>('#menu');
+const roomNameEl = $<HTMLElement>('#room-name');
+const leftEl = $<HTMLElement>('#left');
+menuBtn.innerHTML = iconSvg('more');
+fitBtn.innerHTML = iconSvg('fit');
+($<HTMLElement>('#mess .paw')).innerHTML = iconSvg('paw');
 
 // URL：?seed=数字 で同じ散らかり方、?room=部屋の id で開く部屋、?wait=秒 できれいになってから散らかしに来るまでの時間、
 // ?who=cat か bird か wind で来る動物（庭は風も）を決める（確かめる用。wind は庭だけ）。
@@ -90,20 +100,35 @@ let aspect = FULL.w / FULL.h;
 /** 「全体」ボタンで、部屋全体に戻っている途中 */
 let camAnim: { from: Camera; to: Camera; start: number; dur: number } | null = null;
 
+/**
+ * 部屋の絵は画面いっぱいで、上のバーと下の部屋タブが重なる。
+ * カメラ（拡大・移動）はバーのあいだ（上から top px、下から bottom px をのぞいた、高さ safe px）を画面として考える
+ */
+let insets = { top: 0, bottom: 0, safe: 0 };
+
 function applyView(): void {
-  const v = viewOf(FULL, aspect, cam);
+  const v = withInsets(viewOf(FULL, aspect, cam), insets.safe, insets.top, insets.bottom);
   svg.setAttribute('viewBox', `${v.x.toFixed(2)} ${v.y.toFixed(2)} ${v.w.toFixed(2)} ${v.h.toFixed(2)}`);
   fitBtn.hidden = cam.zoom <= 1.001 && !camAnim;
 }
 
 function measure(): void {
   const r = svg.getBoundingClientRect();
-  if (r.width > 0 && r.height > 0) aspect = r.width / r.height;
+  if (r.width > 0 && r.height > 0) {
+    const gap = 8; // バーと部屋のあいだ
+    const top = Math.max(0, topEl.getBoundingClientRect().bottom - r.top + gap);
+    const bottom = Math.max(0, r.bottom - dockEl.getBoundingClientRect().top + gap);
+    const safe = r.height - top - bottom;
+    // バーのあいだがせますぎる画面は、重ねずに画面全体を使う
+    insets = safe > 80 ? { top, bottom, safe } : { top: 0, bottom: 0, safe: 0 };
+    aspect = r.width / (insets.safe || r.height);
+  }
   cam = clampCamera(FULL, aspect, cam, MAX_ZOOM);
   applyView();
 }
 measure();
-new ResizeObserver(measure).observe(svg);
+const resizeObs = new ResizeObserver(measure);
+for (const el of [svg, topEl, dockEl]) resizeObs.observe(el);
 
 /** 画面の 1px が SVG の何単位か */
 function svgPerPx(): number {
@@ -196,7 +221,7 @@ function renderInfo(): void {
   // 水たまりがあって、何も選んでいないときは、拭き方
   const liquids = new Set(Object.values(home.state.spills ?? {}).map((sp) => sp.liquid));
   if (!id && liquids.size > 0) text = `こぼれた${liquids.size > 1 ? '水としょうゆ' : liquids.has('soy') ? 'しょうゆ' : '水'}は、なぞって拭く`;
-  if (owner && it) text = `${SHAPE_NAME[it.shape]}：${owner.name}の物。上の「${owner.name}」のボタンへ`;
+  if (owner && it) text = `${SHAPE_NAME[it.shape]}：${owner.name}の物。下の「${owner.name}」のタブへ`;
   else if (id) {
     const k = kindOf(room, home.state, id);
     const t = home.state.trash[id];
@@ -467,13 +492,15 @@ function returnGuest(gid: string, from: { X: number; Y: number } | null): void {
 
 /**
  * 物を運んでいるとき、画面のはしに近づいたら、部屋をその向きに動かす（拡大しているときだけ動く）。
- * よその部屋の物を運んでいるときは、上のはしでは動かさない（上の部屋ボタンへ持っていくので）
+ * よその部屋の物を運んでいるときは、下のはしでは動かさない（下の部屋のタブへ持っていくので）
  */
 function edgePan(dt: number): void {
   const dc = pointer.dragClient();
   if (!dc || cam.zoom <= 1.001) return;
+  // はしは、バーに隠れていない所のはし
   const r = svg.getBoundingClientRect();
-  const push = edgePush(dc.x, dc.y, r, CONFIG.view.edgePx, !(drag && isGuest(drag.id)));
+  const area = insets.safe > 0 ? { left: r.left, top: r.top + insets.top, width: r.width, height: insets.safe } : r;
+  const push = edgePush(dc.x, dc.y, area, CONFIG.view.edgePx, drag && isGuest(drag.id) ? 'down' : null);
   if (!push.dx && !push.dy) return;
   const step = CONFIG.view.edgeSpeed * dt * svgPerPx();
   const next = panBy(FULL, aspect, cam, push.dx * step, push.dy * step, MAX_ZOOM);
@@ -544,12 +571,12 @@ messBtn.addEventListener('click', () => {
 // 保存の続きから開いたときは、猫か鳥が来ている途中のことがある
 messBtn.disabled = isVisiting(home.visit);
 
-// 部屋ボタン：押した部屋を見る。ボタンには、その部屋の床に出ている物とゴミの数を出す
+// 部屋のタブ：押した部屋を見る。タブには、部屋のアイコンと、その部屋の床に出ている物とゴミの数を出す
 const roomBtns = homes.map((h, i) => {
   const b = document.createElement('button');
   b.type = 'button';
   b.className = 'room-btn';
-  b.innerHTML = `<span class="name"></span><span class="n" aria-hidden="true"></span>`;
+  b.innerHTML = `${iconSvg(h.room.id)}<span class="name"></span><span class="n" aria-hidden="true"></span>`;
   (b.querySelector('.name') as HTMLElement).textContent = h.room.name;
   b.addEventListener('click', () => {
     // よその部屋の物を選んでいて、持ち主の部屋のボタンを押したら、持ち主の部屋に戻す（タップ2回）
@@ -565,6 +592,7 @@ const roomBtns = homes.map((h, i) => {
 const shownCount: (number | null)[] = homes.map(() => null);
 
 function renderRoomBtns(): void {
+  renderTitle();
   // よその部屋の物をつまんでいる・選んでいるときは、持ち主の部屋のボタンを光らせる（運んでいて、その上にいたら、もっと）
   const held = drag?.id ?? selected;
   const ownerId = held && isGuest(held) ? guestOwner(held)?.id : undefined;
@@ -585,6 +613,37 @@ function renderRoomBtns(): void {
     b.setAttribute('aria-label', `${h.room.name}（${n === 0 ? 'きれい' : `床に${n}個`}）`);
   });
 }
+
+/** 上のバー：見ている部屋の名前と、床に残っている数（きれいなら「きれい」） */
+let shownTitle = '';
+function renderTitle(): void {
+  const n = messCount(home.state);
+  const key = `${home.room.id}:${n}`;
+  if (shownTitle === key) return;
+  shownTitle = key;
+  roomNameEl.textContent = home.room.name;
+  leftEl.textContent = n === 0 ? 'きれい' : `あと ${n} 個`;
+  leftEl.classList.toggle('clean', n === 0);
+}
+
+// メニュー（「…」）：開くと、ゲームの名前・部屋 No.・「最初から」。外を押すか Esc で閉じる
+function setMenu(open: boolean): void {
+  menuEl.hidden = !open;
+  menuBtn.setAttribute('aria-expanded', String(open));
+}
+menuBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  setMenu(menuEl.hidden);
+});
+document.addEventListener('pointerdown', (e) => {
+  if (!menuEl.hidden && !menuEl.contains(e.target as Node) && e.target !== menuBtn && !menuBtn.contains(e.target as Node)) setMenu(false);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !menuEl.hidden) {
+    setMenu(false);
+    menuBtn.focus();
+  }
+});
 
 /** i 番目の部屋に移る。つまんでいた物・選んでいた物はやめて、部屋全体が見える大きさから */
 function goRoom(i: number): void {
