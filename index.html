@@ -2,36 +2,45 @@
 <html lang="ja">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <title>片付けゲーム</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700&display=swap" rel="stylesheet" />
   </head>
   <body>
-    <header class="top">
-      <h1>片付けゲーム<span>（仮）</span></h1>
+    <main class="stage">
+      <svg id="room" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="部屋"></svg>
+    </main>
+    <header class="top" id="top">
+      <div class="title glass">
+        <h1 id="room-name"></h1>
+        <span class="left" id="left"></span>
+      </div>
       <div class="tools">
-        <p class="seed">部屋 No.<span id="seed"></span></p>
-        <button type="button" id="sound" class="round" aria-pressed="true" aria-label="音を消す">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
+        <button type="button" id="sound" class="round glass" aria-pressed="true" aria-label="音を消す">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
             <path class="spk" d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" />
             <path class="wave" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" />
             <path class="mute" d="M16 9.5l5 5M21 9.5l-5 5" />
           </svg>
         </button>
-        <button type="button" id="mess" class="mess">散らかす</button>
+        <button type="button" id="menu-btn" class="round glass" aria-label="メニュー" aria-expanded="false" aria-controls="menu"></button>
+      </div>
+      <div class="menu glass" id="menu" hidden>
+        <p class="menu-title">片付けゲーム（仮）</p>
+        <p class="seed">部屋 No.<span id="seed"></span></p>
+        <button type="button" id="reset" class="reset">最初から</button>
       </div>
     </header>
-    <nav class="rooms" id="rooms" aria-label="部屋"></nav>
-    <main class="stage">
-      <svg id="room" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="部屋"></svg>
-      <button type="button" id="fit" class="fit" hidden>全体</button>
-    </main>
-    <footer class="foot">
-      <p class="info" id="info" aria-live="polite"></p>
-      <button type="button" id="reset" class="reset">最初から</button>
-    </footer>
+    <div class="dock" id="dock">
+      <div class="dock-row">
+        <button type="button" id="fit" class="round glass fit" aria-label="部屋全体を見る" title="全体" hidden></button>
+        <p class="info glass" id="info" aria-live="polite"></p>
+        <button type="button" id="mess" class="mess"><span class="paw"></span><span class="label">散らかす</span></button>
+      </div>
+      <nav class="rooms glass" id="rooms" aria-label="部屋"></nav>
+    </div>
     <div id="toast" role="status"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

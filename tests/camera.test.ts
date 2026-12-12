@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ROOM } from './helpers';
-import { clampCamera, edgePush, initialCamera, panBy, viewOf, zoomAround } from '../src/view/camera';
+import { clampCamera, edgePush, initialCamera, panBy, viewOf, withInsets, zoomAround } from '../src/view/camera';
 import { roomViewBox } from '../src/view/layout';
 
 const FULL = roomViewBox(ROOM);
@@ -83,12 +83,41 @@ describe('カメラ（拡大・移動）', () => {
     expect(edgePush(200, 690, rect, 40).dy).toBeCloseTo(0.75, 9);
   });
 
-  it('上のはしで押さないようにもできる（よその部屋の物を、上の部屋ボタンへ持っていくとき）', () => {
+  it('上のはしで押さないようにもできる', () => {
     const rect = { left: 0, top: 100, width: 400, height: 600 };
-    expect(edgePush(200, 90, rect, 40, false).dy).toBe(0);
-    expect(edgePush(200, 120, rect, 40, false).dy).toBe(0);
+    expect(edgePush(200, 90, rect, 40, 'up').dy).toBe(0);
+    expect(edgePush(200, 120, rect, 40, 'up').dy).toBe(0);
     // 下と横は、今までどおり
-    expect(edgePush(200, 690, rect, 40, false).dy).toBeCloseTo(0.75, 9);
-    expect(edgePush(20, 90, rect, 40, false)).toEqual({ dx: -0.5, dy: 0 });
+    expect(edgePush(200, 690, rect, 40, 'up').dy).toBeCloseTo(0.75, 9);
+    expect(edgePush(20, 90, rect, 40, 'up')).toEqual({ dx: -0.5, dy: 0 });
+  });
+
+  it('下のはしで押さないようにもできる（よその部屋の物を、下の部屋のタブへ持っていくとき）', () => {
+    const rect = { left: 0, top: 100, width: 400, height: 600 };
+    expect(edgePush(200, 690, rect, 40, 'down').dy).toBe(0);
+    expect(edgePush(200, 720, rect, 40, 'down').dy).toBe(0);
+    // 上と横は、今までどおり
+    expect(edgePush(200, 90, rect, 40, 'down').dy).toBe(-1);
+    expect(edgePush(399, 690, rect, 40, 'down')).toEqual({ dx: 39 / 40, dy: 0 });
+  });
+
+  it('上下にバーが重なるときは、見せたい範囲がバーのあいだにちょうど来る', () => {
+    // 画面の高さ 800px、上のバー 90px・下のバー 150px → あいだは 560px
+    const safe = 560;
+    const top = 90;
+    const bottom = 150;
+    const v = viewOf(FULL, 374 / safe, initialCamera(FULL));
+    const all = withInsets(v, safe, top, bottom);
+    const k = all.h / (safe + top + bottom); // 1px が何単位か
+    expect(all.w / all.h).toBeCloseTo(374 / (safe + top + bottom), 9);
+    expect(all.x).toBe(v.x);
+    expect(all.w).toBe(v.w);
+    // 見せたい範囲の上は、上から 90px の所。下は、下から 150px の所
+    expect((v.y - all.y) / k).toBeCloseTo(top, 6);
+    expect((all.y + all.h - (v.y + v.h)) / k).toBeCloseTo(bottom, 6);
+    // 部屋全体が、バーのあいだに入っている
+    expect(contains(v, FULL)).toBe(true);
+    // すき間がなければ、そのまま
+    expect(withInsets(v, safe, 0, 0)).toEqual(v);
   });
 });
