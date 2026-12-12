@@ -202,6 +202,14 @@ export const CONFIG = {
     edgeSpeed: 520,
   },
 
+  /** 見た目 */
+  look: {
+    /** シール風（パステルの色と、白いふち）にする。false にすると、もとの色と茶色のふちに戻る（src/view/sticker.ts） */
+    sticker: true,
+    /** シール風のときの、白いふちの太さ（もとの線の何倍か） */
+    rimScale: 1.5,
+  },
+
   /** 音（「音」ボタンで消せる）。Web Audio で作る（音のファイルは使わない）。iPhone はマナーモードのあいだは鳴らない */
   sound: {
     /** 全体の音の大きさ（0〜1） */

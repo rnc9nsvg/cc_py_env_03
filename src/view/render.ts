@@ -1,6 +1,7 @@
 import { CONFIG } from '../config';
 import { BASKET_FLOOR, BURNER_H, CAT_H, DUVET_H, HOOK_OUT, itemOf, railRange, shapeOf, shelfCell, sillRange, spotOf, spotsOf, stacksOf } from '../data/room';
 import { project } from '../iso/project';
+import { sticker } from './sticker';
 import type { P3 } from '../state/cat';
 import { BOOK_INSET, boxAt, CAT_BODY, extentOf, floorPose, hangGarment, innerRange, insertBook, isSpread, railSlots, rowSlots, stackIds, storedPose, trashExtent, type Box } from '../state/room';
 import { cellCenter } from '../state/spill';
@@ -296,6 +297,18 @@ function treeSvg(room: RoomDef, ui: SceneUi): string {
   const S = CONFIG.view.unitPx;
   let s = floorShadow(t.x + 0.1, t.y + 0.1, t.r * 2.2);
   s += tube(t.x, t.y, 0, t.r, t.r * 0.7, t.trunkH, C.trunk, shade(C.trunk, 0.15));
+  // 幹の木目（縦の波線）と、左の光
+  {
+    const rx = t.r * S * 1.2247;
+    const [tx, y0] = xy(t.x, t.y, 0.15);
+    const y1 = xy(t.x, t.y, t.trunkH * 0.72)[1];
+    const at = (k: number, v: number) => (tx + k * rx * (1 - 0.3 * v)).toFixed(1);
+    const yy = (v: number) => (y0 + (y1 - y0) * v).toFixed(1);
+    let bark = '';
+    for (const k of [-0.42, 0.05, 0.48]) bark += `M${at(k, 0)} ${yy(0)}Q${at(k + 0.12, 0.5)} ${yy(0.5)} ${at(k, 1)} ${yy(1)}`;
+    s += `<path d="${bark}" stroke="${shade(C.trunk, -0.32)}" stroke-width="1.1" fill="none" stroke-linecap="round" opacity=".75"/>`;
+    s += `<path d="M${at(-0.7, 0.05)} ${yy(0.05)}L${at(-0.7, 0.95)} ${yy(0.95)}" stroke="${shade(C.trunk, 0.35)}" stroke-width="1.6" fill="none" stroke-linecap="round" opacity=".6"/>`;
+  }
   const [bx, by] = xy(t.x, t.y, t.trunkH * 0.75);
   s += `<path d="M${bx} ${by}l${(-0.5 * S).toFixed(1)} ${(-0.7 * S).toFixed(1)}M${bx} ${(by + 6).toFixed(1)}l${(0.55 * S).toFixed(1)} ${(-0.6 * S).toFixed(1)}" stroke="${C.trunk}" stroke-width="3.2" stroke-linecap="round" fill="none"/>`;
   const strength = ui.wind ? windStrength(ui.wind, ui.now) : 0;
@@ -304,6 +317,14 @@ function treeSvg(room: RoomDef, ui: SceneUi): string {
   const R = t.crown * S;
   const colors = ['#d9792f', '#e3a33a', '#c9562e', '#e8c050', '#d8642f'];
   let crown = '';
+  // 奥の葉（暗い色、少し右下にずらす）
+  for (let i = 0; i < 7; i++) {
+    const a = (Math.PI * 2 * i) / 7 + 0.1;
+    const X = cx + Math.cos(a) * R * 0.55 + R * 0.08;
+    const Y = cy + Math.sin(a) * R * 0.38 - R * 0.02;
+    const c = shade(colors[i % colors.length] as string, -0.22);
+    crown += `<circle cx="${X.toFixed(1)}" cy="${Y.toFixed(1)}" r="${(R * 0.45).toFixed(1)}" fill="${c}" stroke="${shade(c, -0.3)}" stroke-width="1"/>`;
+  }
   for (let i = 0; i < 9; i++) {
     const a = (Math.PI * 2 * i) / 9 + 0.4;
     const k = i % 3 === 0 ? 0.25 : 0.5;
@@ -313,6 +334,26 @@ function treeSvg(room: RoomDef, ui: SceneUi): string {
     crown += `<circle cx="${X.toFixed(1)}" cy="${Y.toFixed(1)}" r="${(R * (0.42 + 0.08 * hash01(i + 40))).toFixed(1)}" fill="${c}" stroke="${shade(c, -0.3)}" stroke-width="1"/>`;
   }
   crown += `<circle cx="${(cx - R * 0.15).toFixed(1)}" cy="${(cy - R * 0.25).toFixed(1)}" r="${(R * 0.4).toFixed(1)}" fill="${colors[3]}" stroke="${shade(colors[3] as string, -0.3)}" stroke-width="1"/>`;
+  // 手前の光（左上の明るい葉）と、ふちの葉っぱ、陰の点
+  for (let i = 0; i < 5; i++) {
+    const c = colors[(i + 1) % colors.length] as string;
+    const X = cx - R * (0.42 - i * 0.16) + R * 0.05 * hash01(i + 60);
+    const Y = cy - R * (0.5 - Math.abs(i - 2) * 0.06) - R * 0.12 * hash01(i + 70);
+    crown += `<circle cx="${X.toFixed(1)}" cy="${Y.toFixed(1)}" r="${(R * 0.15).toFixed(1)}" fill="${shade(c, 0.28)}" opacity=".85"/>`;
+  }
+  for (let i = 0; i < 16; i++) {
+    const a = (Math.PI * 2 * i) / 16 + 0.2 * hash01(i + 80);
+    const X = cx + Math.cos(a) * R * 0.98;
+    const Y = cy + Math.sin(a) * R * 0.7 - R * 0.1;
+    const c = colors[i % colors.length] as string;
+    const deg = ((a * 180) / Math.PI + 90).toFixed(0);
+    crown += `<ellipse cx="${X.toFixed(1)}" cy="${Y.toFixed(1)}" rx="${(R * 0.1).toFixed(1)}" ry="${(R * 0.055).toFixed(1)}" fill="${c}" stroke="${shade(c, -0.3)}" stroke-width=".7" transform="rotate(${deg} ${X.toFixed(1)} ${Y.toFixed(1)})"/>`;
+  }
+  for (let i = 0; i < 12; i++) {
+    const X = cx + (hash01(i + 100) - 0.45) * R * 1.3;
+    const Y = cy + (hash01(i + 120) - 0.3) * R * 0.8;
+    crown += `<circle cx="${X.toFixed(1)}" cy="${Y.toFixed(1)}" r="1.3" fill="${shade(C.trunk, -0.2)}" opacity=".35"/>`;
+  }
   return s + `<g class="tree"${deg ? ` transform="rotate(${deg.toFixed(2)} ${cx} ${(cy + R * 0.6).toFixed(1)})"` : ''}>${crown}</g>`;
 }
 
@@ -814,6 +855,15 @@ function hooksSvg(room: RoomDef, h: HooksDef, s: RoomState, ui: SceneUi): string
   return out;
 }
 
+/** 猫の顔の描き込み：頭の光、ほおのしま、ひげ（(hx, hy) は顔の真ん中） */
+function catFace(hx: number, hy: number, dark: string, line: string): string {
+  return (
+    `<ellipse cx="${hx - 3}" cy="${hy - 7}" rx="5" ry="2" fill="#fff" opacity=".3"/>` +
+    `<path d="M${hx - 13.2} ${hy - 1} l4 1 M${hx - 13} ${hy + 2} l3.4 .4 M${hx + 13.2} ${hy - 1} l-4 1 M${hx + 13} ${hy + 2} l-3.4 .4" stroke="${dark}" stroke-width="1.3" stroke-linecap="round"/>` +
+    `<path d="M${hx - 5} ${hy + 4.6} l-11 -2.2 M${hx - 5} ${hy + 6.2} l-11 1.4 M${hx + 5} ${hy + 4.6} l11 -2.2 M${hx + 5} ${hy + 6.2} l11 1.4" stroke="${line}" stroke-width=".6" stroke-linecap="round" opacity=".7"/>`
+  );
+}
+
 /**
  * 猫。画面の上の平らな絵で描く（左を向いた、丸い体のしま猫）。(x, y, z) は体の下の真ん中。
  * 大きさは CONFIG.cat.size（1 のときに CAT_BODY の箱に入る大きさで描いて、縮める）。
@@ -839,13 +889,18 @@ function catSvg(p: P3 & { paw: boolean; pet?: number | null }, resting: boolean,
   // 体（まるいパン）と、背中のしま
   s += `<path d="M-24 0 C-30 -18 -12 -30 6 -29 C24 -28 33 -16 30 -3 C28 6 -18 7 -24 0 Z" fill="${C.cat}" ${o}/>`;
   s += `<path d="M2 -28 q3 6 0 11 M11 -27 q3 6 0 11 M20 -24 q2.5 5 0 9" fill="none" stroke="${dark}" stroke-width="2.6" stroke-linecap="round"/>`;
+  // 光と影：背中に光（左上から）、おなか側に影。胸の白い毛
+  s += `<path d="M-23 -3 C-8 2 18 1 30 -5 C29 4 -17 7 -23 -3 Z" fill="${shade(C.cat, -0.25)}" opacity=".55"/>`;
+  s += `<ellipse cx="3" cy="-24.5" rx="12" ry="3" fill="#fff" opacity=".3" transform="rotate(-6 3 -24.5)"/>`;
+  s += `<ellipse cx="-17" cy="${resting ? -5 : -9}" rx="6.5" ry="5.5" fill="#fff6ea"/>`;
   // 前足（白い足先）。「ちょい」のときは片方をのばす
   s += `<ellipse cx="-17" cy="2" rx="5" ry="3" fill="#fff6ea" ${o}/>`;
+  s += `<path d="M-19 1.4 v1.8 M-16 1.2 v1.8" stroke="${line}" stroke-width=".7" stroke-linecap="round"/>`;
   s += p.paw
     ? `<path d="M-14 -8 L-38 6" fill="none" stroke="${line}" stroke-width="7.6" stroke-linecap="round"/>` +
       `<path d="M-14 -8 L-38 6" fill="none" stroke="${C.cat}" stroke-width="5" stroke-linecap="round"/>` +
       `<circle cx="-39" cy="6.5" r="3.6" fill="#fff6ea" ${o}/>`
-    : `<ellipse cx="-7" cy="4" rx="5" ry="3" fill="#fff6ea" ${o}/>`;
+    : `<ellipse cx="-7" cy="4" rx="5" ry="3" fill="#fff6ea" ${o}/><path d="M-9 3.4 v1.8 M-6 3.2 v1.8" stroke="${line}" stroke-width=".7" stroke-linecap="round"/>`;
   // 頭：耳（内側はピンク）、顔、しま、口のまわりの白
   const hx = -26;
   const hy = resting ? -18 : -26;
@@ -854,14 +909,21 @@ function catSvg(p: P3 & { paw: boolean; pet?: number | null }, resting: boolean,
   s += `<ellipse cx="${hx}" cy="${hy}" rx="13.5" ry="11.5" fill="${C.cat}" ${o}/>`;
   s += `<path d="M${hx - 3} ${hy - 11} l1 4 M${hx} ${hy - 11.5} l0 4.5 M${hx + 3} ${hy - 11} l-1 4" fill="none" stroke="${dark}" stroke-width="1.8" stroke-linecap="round"/>`;
   s += `<ellipse cx="${hx}" cy="${hy + 5}" rx="6.5" ry="4.2" fill="#fff6ea"/>`;
+  s += catFace(hx, hy, dark, line);
   const petted = !resting && p.pet !== undefined && p.pet !== null;
   s += resting
     ? `<path d="M${hx - 8} ${hy - 1} q2.5 2.2 5 0 M${hx + 3} ${hy - 1} q2.5 2.2 5 0" fill="none" stroke="${C.ink}" stroke-width="1.4" stroke-linecap="round"/>`
     : petted
       ? `<path d="M${hx - 8} ${hy} q2.5 -2.6 5 0 M${hx + 3} ${hy} q2.5 -2.6 5 0" fill="none" stroke="${C.ink}" stroke-width="1.5" stroke-linecap="round"/>` +
         `<ellipse cx="${hx - 8}" cy="${hy + 3.5}" rx="2.6" ry="1.5" fill="#f4a7a7" opacity=".85"/><ellipse cx="${hx + 8}" cy="${hy + 3.5}" rx="2.6" ry="1.5" fill="#f4a7a7" opacity=".85"/>`
-      : `<ellipse cx="${hx - 5}" cy="${hy - 1}" rx="1.9" ry="2.6" fill="${C.ink}"/><ellipse cx="${hx + 5}" cy="${hy - 1}" rx="1.9" ry="2.6" fill="${C.ink}"/>` +
-      `<circle cx="${hx - 4.4}" cy="${hy - 2}" r=".7" fill="#fff"/><circle cx="${hx + 5.6}" cy="${hy - 2}" r=".7" fill="#fff"/>`;
+      : [hx - 5, hx + 5]
+          .map(
+            (ex) =>
+              `<ellipse cx="${ex}" cy="${hy - 1}" rx="2.5" ry="3" fill="#d9a62e" stroke="${C.ink}" stroke-width=".7"/>` +
+              `<ellipse cx="${ex}" cy="${hy - 0.8}" rx="1.1" ry="2.4" fill="${C.ink}"/>` +
+              `<circle cx="${ex + 0.8}" cy="${hy - 2.2}" r=".85" fill="#fff"/>`,
+          )
+          .join('');
   s += `<path d="M${hx - 1.6} ${hy + 3} L${hx + 1.6} ${hy + 3} L${hx} ${hy + 4.8} Z" fill="#e58a8a"/>`;
   s += `<path d="M${hx - 3} ${hy + 6} q1.5 1.5 3 0 q1.5 1.5 3 0" fill="none" stroke="${line}" stroke-width=".9" stroke-linecap="round"/>`;
   return `<g class="cat" transform="translate(${X} ${Y}) scale(${k})">${s}</g>`;
@@ -911,7 +973,9 @@ function relaxCatSvg(p: P3, now: number): string {
   // 体（あおむけ）。床についている背中のしまと、白いおなか
   s += `<path d="M-22 -2 C-26 -16 -10 -26 6 -26 C22 -26 31 -16 29 -4 C27 5 -16 6 -22 -2 Z" fill="${C.cat}" ${o}/>`;
   s += `<path d="M-5 4 q1.5 -4 -.5 -7 M5 4.5 q1.5 -4 -.5 -7 M15 3.5 q1.5 -3.5 -.5 -6" fill="none" stroke="${dark}" stroke-width="2.4" stroke-linecap="round"/>`;
+  s += `<path d="M-21 -4 C-8 1 18 0 28 -6 C27 3 -15 6 -21 -4 Z" fill="${shade(C.cat, -0.25)}" opacity=".55"/>`;
   s += `<ellipse cx="5" cy="-14" rx="14" ry="8.5" fill="${white}"/>`;
+  s += `<ellipse cx="2" cy="-17" rx="7" ry="2.6" fill="#fff" opacity=".7"/>`;
   // 前足（胸の前で、くの字に曲げる）
   s += limb('M-9 -18 q-1 -8 4 -10', 4.6) + limb('M-2 -21 q1 -7 6 -8', 4.6);
   s += `<circle cx="-4.6" cy="-28.4" r="3" fill="${white}" ${o}/><circle cx="4.2" cy="-29.2" r="3" fill="${white}" ${o}/>`;
@@ -924,6 +988,7 @@ function relaxCatSvg(p: P3, now: number): string {
   s += `<ellipse cx="${hx}" cy="${hy}" rx="13.5" ry="11.5" fill="${C.cat}" ${o}/>`;
   s += `<path d="M${hx - 3} ${hy - 11} l1 4 M${hx} ${hy - 11.5} l0 4.5 M${hx + 3} ${hy - 11} l-1 4" fill="none" stroke="${dark}" stroke-width="1.8" stroke-linecap="round"/>`;
   s += `<ellipse cx="${hx}" cy="${hy + 5}" rx="6.5" ry="4.2" fill="${white}"/>`;
+  s += catFace(hx, hy, dark, line);
   s += `<path d="M${hx - 8} ${hy} q2.5 -2.6 5 0 M${hx + 3} ${hy} q2.5 -2.6 5 0" fill="none" stroke="${C.ink}" stroke-width="1.5" stroke-linecap="round"/>`;
   s += `<ellipse cx="${hx - 8}" cy="${hy + 3.5}" rx="2.6" ry="1.5" fill="#f4a7a7" opacity=".75"/><ellipse cx="${hx + 8}" cy="${hy + 3.5}" rx="2.6" ry="1.5" fill="#f4a7a7" opacity=".75"/>`;
   s += `<path d="M${hx - 1.6} ${hy + 3} L${hx + 1.6} ${hy + 3} L${hx} ${hy + 4.8} Z" fill="#e58a8a"/>`;
@@ -957,14 +1022,19 @@ function birdSvg(b: P3 & { right: boolean; alpha: number }, now: number): string
     // 体（しずくの形）と、白いおなか
     `<path d="M-13 0 C-10 -10 8 -13 15 -5 C17 2 8 8 -2 7 C-8 6 -12 4 -13 0 Z" fill="${C.bird}" ${o}/>` +
     `<path d="M-6 5 C0 8 9 6 13 0 C10 -1 2 1 -6 5 Z" fill="#eef5fb"/>` +
+    `<ellipse cx="0" cy="-6.5" rx="6" ry="1.8" fill="#fff" opacity=".35"/>` +
+    `<path d="M-12 -1 L-20 -4.5 M-12 .5 L-21 1" stroke="${line}" stroke-width=".7" fill="none"/>` +
     // 頭、ほっぺ、目、くちばし
     `<circle cx="11" cy="-7" r="6.6" fill="${C.bird}" ${o}/>` +
+    `<path d="M5.2 -9.6 A6.6 6.6 0 0 1 16.8 -10.2 Q11 -11.6 5.2 -9.6 Z" fill="${shade(C.bird, -0.25)}"/>` +
+    `<path d="M7.5 -11.2 q2.5 -1.6 5 -1.2" stroke="#fff" stroke-width=".9" stroke-linecap="round" fill="none" opacity=".6"/>` +
     `<ellipse cx="10.5" cy="-4" rx="2.2" ry="1.4" fill="#f4a7a7" opacity=".8"/>` +
     `<circle cx="13" cy="-8.5" r="1.5" fill="${C.ink}"/><circle cx="13.5" cy="-9" r=".5" fill="#fff"/>` +
     `<path d="M16.8 -8.6 L22 -6.6 L16.8 -4.8 Z" fill="#f0a040" stroke="${shade('#f0a040', -0.3)}" stroke-width=".8" stroke-linejoin="round"/>` +
     // 羽（肩を中心に上下にふる）
     `<g transform="rotate(${(-flap * 38).toFixed(1)} 2 -4)"><path d="M3 -4 C-3 -14 -13 -13 -17 -8 C-13 -7 -14 -4 -10 -3 C-7 -1 -2 -1 3 -4 Z" fill="${shade(C.bird, -0.12)}" ${o}/>` +
-    `<path d="M-13 -7.5 L-6 -5.5 M-11 -4 L-4 -3.5" stroke="${line}" stroke-width=".8" fill="none"/></g>` +
+    `<path d="M-13 -7.5 L-6 -5.5 M-11 -4 L-4 -3.5 M-8 -10 L-2 -6.5" stroke="${line}" stroke-width=".8" fill="none"/>` +
+    `<path d="M1 -6 C-3 -11 -9 -11.5 -12 -9.5" stroke="#fff" stroke-width=".9" fill="none" opacity=".45" stroke-linecap="round"/></g>` +
     '</g>'
   );
 }
@@ -1451,7 +1521,7 @@ function homingSvg(room: RoomDef, ui: SceneUi): string {
 }
 
 export function renderScene(room: RoomDef, s: RoomState, ui: SceneUi): string {
-  return (
+  const svg =
     `<g class="static">${room.outdoor ? gardenStatic(room) + treeSvg(room, ui) : staticRoom(room)}${spillsSvg(s, ui)}${shadows(room, ui)}</g>` +
     sortDrawables(scene(room, s, ui))
       .map((d) => d.svg)
@@ -1462,6 +1532,6 @@ export function renderScene(room: RoomDef, s: RoomState, ui: SceneUi): string {
     labels(room, ui) +
     tossSvg(room, ui) +
     homingSvg(room, ui) +
-    dragSvg(room, s, ui)
-  );
+    dragSvg(room, s, ui);
+  return CONFIG.look.sticker ? sticker(svg) : svg;
 }

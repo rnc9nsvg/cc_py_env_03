@@ -28,6 +28,9 @@ const fitBtn = $<HTMLButtonElement>('#fit');
 const roomsEl = $<HTMLElement>('#rooms');
 const resetBtn = $<HTMLButtonElement>('#reset');
 
+// シール風（CONFIG.look.sticker）のときは、画面の色も合わせる（src/style.css の .sticker）
+document.documentElement.classList.toggle('sticker', CONFIG.look.sticker);
+
 // URL：?seed=数字 で同じ散らかり方、?room=部屋の id で開く部屋、?wait=秒 できれいになってから散らかしに来るまでの時間、
 // ?who=cat か bird か wind で来る動物（庭は風も）を決める（確かめる用。wind は庭だけ）。
 // 進み具合の保存があれば、続きから（?seed= と ?room= は使わないで、保存の部屋とシードにする）
