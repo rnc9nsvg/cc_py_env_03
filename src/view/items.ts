@@ -250,7 +250,16 @@ function plant(room: RoomDef, it: ItemDef, pose: Pose): string {
   blobs.forEach(([dx, dy, dz, rr], i) => {
     const [X, Y] = xy(x + dx, y + dy, z + ph + dz);
     const c = LEAVES[i % LEAVES.length] as string;
-    s += `<circle cx="${X}" cy="${Y}" r="${(rr * S).toFixed(1)}" fill="${c}" stroke="${shade(c, -0.3)}" stroke-width="1"/>`;
+    const r = rr * S;
+    s += `<circle cx="${X}" cy="${Y}" r="${r.toFixed(1)}" fill="${c}" stroke="${shade(c, -0.3)}" stroke-width="1"/>`;
+    // 葉の描き込み：ふちからのぞく葉先と、左上の光
+    for (const deg of [-160, -120, -75, -30, 10]) {
+      const a = (deg * Math.PI) / 180;
+      const lx = X + Math.cos(a) * r * 0.86;
+      const ly = Y + Math.sin(a) * r * 0.86;
+      s += `<ellipse cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" rx="${(r * 0.3).toFixed(1)}" ry="${(r * 0.15).toFixed(1)}" fill="${shade(c, 0.08)}" stroke="${shade(c, -0.3)}" stroke-width=".7" transform="rotate(${deg + 90} ${lx.toFixed(1)} ${ly.toFixed(1)})"/>`;
+    }
+    s += `<circle cx="${(X - r * 0.3).toFixed(1)}" cy="${(Y - r * 0.35).toFixed(1)}" r="${(r * 0.42).toFixed(1)}" fill="${shade(c, 0.2)}" opacity=".75" ${NO_LINE}/>`;
   });
   const [hx, hy] = xy(x - 0.04, y - 0.04, z + ph + top - k * 0.2);
   s += `<circle cx="${hx}" cy="${hy}" r="${(0.04 * S).toFixed(1)}" fill="#fff" opacity=".35" ${NO_LINE}/>`;
@@ -273,6 +282,7 @@ function bladeLeaf(X: number, Y: number, len: number, wid: number, deg: number, 
   const P = (t: number, w: number) => `${(X + ux * len * t + nx * w).toFixed(1)} ${(Y + uy * len * t + ny * w).toFixed(1)}`;
   return (
     `<path d="M${P(0, -wid / 2)} Q${P(0.55, -wid * 0.75)} ${P(1, 0)} Q${P(0.55, wid * 0.75)} ${P(0, wid / 2)} Z" fill="${color}" stroke="${shade(color, -0.35)}" stroke-width="1" stroke-linejoin="round"/>` +
+    `<path d="M${P(0, -wid / 2)} Q${P(0.55, -wid * 0.75)} ${P(1, 0)} L${P(0, 0)} Z" fill="${shade(color, 0.16)}" stroke="none"/>` +
     `<path d="M${P(0.08, 0)} L${P(0.85, 0)}" stroke="${shade(color, 0.3)}" stroke-width=".9" fill="none" stroke-linecap="round"/>`
   );
 }
@@ -1116,6 +1126,7 @@ function fallenLeaf(t: TrashDef, x: number, y: number, z: number, turn: boolean,
   }
   return (
     `<polygon points="${rim}" fill="${color}" stroke="${line}" stroke-width="1" stroke-linejoin="round"/>` +
+    `<polygon points="${right.map((p) => `${p[0]},${p[1]}`).join(' ')}" fill="${shade(color, 0.2)}" opacity=".8"/>` +
     `<path d="M${tip[0]} ${tip[1]}L${root[0]} ${root[1]}L${stem[0]} ${stem[1]}${veins}" stroke="${line}" stroke-width="1" fill="none" stroke-linecap="round"/>`
   );
 }
@@ -1157,9 +1168,12 @@ export function trashSvg(t: TrashDef, x: number, y: number, z: number, turn: boo
   if (t.kind === 'twig') {
     const c = shade('#8a6a45', (t.tint - 0.5) * 0.3);
     // 細い枝と、横に出た小さな枝
+    const [bx, by] = turn ? xy(x, y + L * 0.42, z + dz) : xy(x + L * 0.42, y, z + dz);
     return (
       box(x - dx / 2, y - dy / 2, z, dx, dy, dz, c) +
-      (turn ? box(x - 0.03, y - L * 0.1, z + 0.02, 0.24, 0.07, 0.06, c) : box(x + L * 0.05, y - 0.03, z + 0.02, 0.07, 0.24, 0.06, c))
+      (turn ? box(x - 0.03, y - L * 0.1, z + 0.02, 0.24, 0.07, 0.06, c) : box(x + L * 0.05, y - 0.03, z + 0.02, 0.07, 0.24, 0.06, c)) +
+      // 先についた小さな葉と、節
+      `<ellipse cx="${bx}" cy="${(by - 2).toFixed(1)}" rx="3.6" ry="1.8" fill="#7cb866" stroke="${shade('#7cb866', -0.35)}" stroke-width=".7" transform="rotate(-35 ${bx} ${(by - 2).toFixed(1)})"/>`
     );
   }
   // 葉っぱ：床に寝た、先のとがった形と葉脈
@@ -1172,6 +1186,15 @@ export function trashSvg(t: TrashDef, x: number, y: number, z: number, turn: boo
   const [a, b, c, d] = [P(-half, 0), P(0, W * 2), P(half, 0), P(0, -W * 2)];
   return (
     `<path d="M${a[0]} ${a[1]} Q${b[0]} ${b[1]} ${c[0]} ${c[1]} Q${d[0]} ${d[1]} ${a[0]} ${a[1]} Z" fill="${color}" stroke="${shade(color, -0.3)}" stroke-width="1"/>` +
-    `<line x1="${a[0]}" y1="${a[1]}" x2="${c[0]}" y2="${c[1]}" stroke="${shade(color, -0.3)}" stroke-width="1"/>`
+    `<path d="M${a[0]} ${a[1]} Q${b[0]} ${b[1]} ${c[0]} ${c[1]} Z" fill="${shade(color, 0.18)}" opacity=".8"/>` +
+    `<line x1="${a[0]}" y1="${a[1]}" x2="${c[0]}" y2="${c[1]}" stroke="${shade(color, -0.3)}" stroke-width="1"/>` +
+    `<path d="${[-0.3, 0.2]
+      .map((u) => {
+        const m = P(u * half, 0);
+        const e1 = P(u * half + half * 0.3, W * 0.8);
+        const e2 = P(u * half + half * 0.3, -W * 0.8);
+        return `M${m[0]} ${m[1]}L${e1[0]} ${e1[1]}M${m[0]} ${m[1]}L${e2[0]} ${e2[1]}`;
+      })
+      .join('')}" stroke="${shade(color, -0.3)}" stroke-width=".7" fill="none" opacity=".8"/>`
   );
 }

@@ -73,7 +73,7 @@ src/config.ts・シード         シードで最初の散らかり方（山）�
                                 │
 部屋ボタン・ピンチ・なぞる ─→ 見る部屋を変える・拡大と移動（src/main.ts、   ──→ 部屋の絵（SVG。斜め上から見た部屋）
                               src/view/camera.ts）。描く（src/view/render.ts、
-                              items.ts、iso-svg.ts）
+                              items.ts、iso-svg.ts）。シール風に仕上げる（sticker.ts）
                                 │
 マウス・タッチ ──────────→ 来ている猫・鳥にさわったか（いちばん先）        ──→ 猫はなでられて、鳥はそのまま帰る
 （ドラッグ／タップ2回）       つかむ物を決める（src/view/targets.ts）          ──→ 物を持ち上げる（山は、いちばん上から）
@@ -123,6 +123,7 @@ src/view/camera.ts       部屋の拡大・移動
 src/view/iso-svg.ts      立体の形を SVG で描く部品
 src/view/items.ts        物とゴミの形
 src/view/render.ts       部屋・家具・物・猫・鳥を描く
+src/view/sticker.ts      シール風の仕上げ（パステルの色と白いふち）
 src/view/targets.ts      つかむ物と、置こうとしている所の判定
 src/input/pointer.ts     ドラッグ・タップ・なぞる・ピンチ
 src/save.ts              進み具合の保存
